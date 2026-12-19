@@ -1,0 +1,27 @@
+name: zapisnik
+description: "Zápisník: sešity jako nekonečné dokumenty s textem, kresbou a fotkami."
+publish_to: 'none'
+version: 0.1.0+1
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.14.0
+  core:
+    path: ../packages/core
+  flutter_riverpod: ^3.5.0
+  go_router: ^18.2.1
+  shared_preferences: ^2.5.6
+  uuid: ^4.7.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

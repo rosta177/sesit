@@ -1,0 +1,47 @@
+# Stav projektu
+
+_Aktualizováno 19. 12. 2026._
+
+## Hotovo
+
+- Kostra repozitáře podle architektury: `app/` (Flutter pro Android, web a iOS)
+  a `packages/core/` (čistý Dart, bez Flutteru a Firebase).
+- `core`: frakční indexy pro pořadí bloků, model sešitu a bloku se
+  serializací, model tahu pera, predikce hrotu, normalizace textu pro hledání.
+  Vše pod testy.
+- **Test pera** (obrazovka „Test pera“ v pravém horním rohu seznamu sešitů):
+  měří typ vstupu, tlak a náklon pera, počet bodů za sekundu, snímky za
+  sekundu, stáří bodu na začátku snímku, dobu vykreslení a odhad celkového
+  zpoždění. Přepínač predikce, kreslení prstem, guma na peru, zátěžový test
+  s 300 tahy a tlačítko pro zkopírování výsledku.
+- Kostra aplikace: seznam sešitů s barvou, pozadím a typem papíru, sešit
+  s textovými bloky a bloky kresby, přesouvání a mazání bloků, vkládání
+  bloku pod jiný. Data se zatím ukládají jen v zařízení (`LocalStore`)
+  za stejnými rozhraními, která později splní Firestore.
+- Odmítnutí dlaně: po prvním dotyku perem prst nekreslí. V sešitu pero
+  kreslí a prst roluje, kreslení prstem jde zapnout ikonou ruky.
+- GitHub Actions: analýza, testy, APK (předběžné vydání `prototyp`)
+  a webová verze (GitHub Pages z hlavní větve).
+
+## Další krok
+
+1. **Majitel:** nainstalovat APK na tablet, projít Test pera s predikcí
+   i bez ní a poslat zkopírovaný výsledek. Totéž v Chromu na počítači
+   s tabletem (tlak pera ve webové verzi).
+2. Podle výsledku: buď pokračovat s kreslením ve Flutteru, nebo připravit
+   záložní cestu (architektura kap. 7.5).
+3. Založit projekt Firebase (majitel), pak přihlášení Googlem a Firestore
+   jako druhou implementaci `NotebookRepository` a `BlockRepository`.
+4. Výběr textového editoru (`flutter_quill` vs `appflowy_editor`).
+
+## Poznámky
+
+- Tahy v bloku kresby se ukládají v logických pixelech. Před synchronizací
+  mezi telefonem a tabletem je potřeba rozhodnout o měřítku (pevná šířka
+  stránky, nebo poměr k šířce bloku).
+- Bez tajemství `ANDROID_KEYSTORE_BASE64` a `ANDROID_KEYSTORE_PASSWORD`
+  se APK podepisuje debug klíčem uloženým v cache Actions. Klíč se drží,
+  dokud se cache používá; když vyprší (7 dní bez sestavení), je potřeba
+  starou verzi odinstalovat. Pro Google Play bude vlastní klíč v tajemstvích.
+- iOS a iPadOS: složka `app/ios` je připravená. Sestavení vyžaduje Mac
+  s Xcode (nebo macOS runner v Actions) a účet Apple Developer.

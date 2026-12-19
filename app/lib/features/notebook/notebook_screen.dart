@@ -1,0 +1,272 @@
+import 'package:core/core.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart' show GoRouterHelper;
+import 'package:material_ui/material_ui.dart';
+
+import '../../blocks/drawing_block.dart';
+import '../../blocks/text_block.dart';
+import '../../data/providers.dart';
+import '../notebooks/notebook_dialog.dart';
+
+/// Smí v sešitu kreslit prst? Výchozí ne: prst roluje, kreslí pero a myš.
+final fingerDrawsProvider = NotifierProvider<_FingerDraws, bool>(
+  _FingerDraws.new,
+);
+
+class _FingerDraws extends Notifier<bool> {
+  @override
+  bool build() => false;
+  void toggle() => state = !state;
+}
+
+/// Sešit: jeden dlouhý dokument z bloků pod sebou.
+class NotebookScreen extends ConsumerStatefulWidget {
+  const NotebookScreen({super.key, required this.notebookId});
+  final String notebookId;
+
+  @override
+  ConsumerState<NotebookScreen> createState() => _NotebookScreenState();
+}
+
+class _NotebookScreenState extends ConsumerState<NotebookScreen> {
+  final _scroll = ScrollController();
+  String? _focusBlockId;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add(BlockType type, {String? after, String? before}) async {
+    final b = await ref
+        .read(blockRepositoryProvider)
+        .createBlock(
+          notebookId: widget.notebookId,
+          type: type,
+          after: after,
+          before: before,
+        );
+    setState(() => _focusBlockId = b.id);
+    if (after == null && before == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients) {
+          _scroll.animateTo(
+            _scroll.position.maxScrollExtent,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut,
+          );
+        }
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nb = ref.watch(notebookProvider(widget.notebookId));
+    final blocks = ref.watch(blocksProvider(widget.notebookId));
+    final fingerDraws = ref.watch(fingerDrawsProvider);
+    final repo = ref.read(blockRepositoryProvider);
+
+    if (nb == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('Sešit nenalezen')),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: nb.background == null
+          ? Colors.white
+          : Color(nb.background!),
+      appBar: AppBar(
+        leading: BackButton(onPressed: () => context.go('/')),
+        title: Row(
+          children: [
+            Container(
+              width: 14,
+              height: 14,
+              decoration: BoxDecoration(
+                color: Color(nb.color),
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Text(nb.title, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: fingerDraws ? 'Prst kreslí' : 'Prst roluje',
+            isSelected: fingerDraws,
+            icon: const Icon(Icons.pan_tool_outlined),
+            selectedIcon: const Icon(Icons.gesture),
+            onPressed: ref.read(fingerDrawsProvider.notifier).toggle,
+          ),
+          IconButton(
+            tooltip: 'Vlastnosti sešitu',
+            icon: const Icon(Icons.tune),
+            onPressed: () async {
+              final s = await showNotebookDialog(context, initial: nb);
+              if (s == null) return;
+              await ref
+                  .read(notebookRepositoryProvider)
+                  .updateNotebook(
+                    nb.copyWith(
+                      title: s.title,
+                      color: s.color,
+                      paper: s.paper,
+                      background: () => s.background,
+                    ),
+                  );
+            },
+          ),
+        ],
+      ),
+      body: blocks.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text('Chyba: $e')),
+        data: (list) => ScrollConfiguration(
+          // Pero seznam neroluje, aby šlo kreslit; roluje prst a kolečko myši.
+          behavior: ScrollConfiguration.of(context).copyWith(
+            dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.trackpad},
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 900),
+              child: ReorderableListView.builder(
+                scrollController: _scroll,
+                buildDefaultDragHandles: false,
+                padding: const EdgeInsets.fromLTRB(4, 8, 8, 120),
+                itemCount: list.length,
+                onReorderItem: (from, to) {
+                  if (to == from) return;
+                  final rest = [...list]..removeAt(from);
+                  final after = to == 0 ? null : rest[to - 1].order;
+                  final before = to >= rest.length ? null : rest[to].order;
+                  repo.moveBlock(list[from].id, after: after, before: before);
+                },
+                itemBuilder: (context, i) {
+                  final b = list[i];
+                  final next = i + 1 < list.length ? list[i + 1].order : null;
+                  return _BlockRow(
+                    key: ValueKey(b.id),
+                    index: i,
+                    block: b,
+                    paper: nb.paper,
+                    fingerDraws: fingerDraws,
+                    autofocus: b.id == _focusBlockId,
+                    onChanged: (data) => repo.updateBlockData(b.id, data),
+                    onDelete: () => repo.deleteBlock(b.id),
+                    onInsertBelow: (type) =>
+                        _add(type, after: b.order, before: next),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: () => _add(BlockType.text),
+                icon: const Icon(Icons.notes),
+                label: const Text('Text'),
+              ),
+              const SizedBox(width: 12),
+              FilledButton.tonalIcon(
+                onPressed: () => _add(BlockType.drawing),
+                icon: const Icon(Icons.draw_outlined),
+                label: const Text('Kresba'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BlockRow extends StatelessWidget {
+  const _BlockRow({
+    super.key,
+    required this.index,
+    required this.block,
+    required this.paper,
+    required this.fingerDraws,
+    required this.autofocus,
+    required this.onChanged,
+    required this.onDelete,
+    required this.onInsertBelow,
+  });
+
+  final int index;
+  final Block block;
+  final Paper paper;
+  final bool fingerDraws;
+  final bool autofocus;
+  final void Function(Map<String, Object?> data) onChanged;
+  final VoidCallback onDelete;
+  final void Function(BlockType type) onInsertBelow;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget content = switch (block.type) {
+      BlockType.text => TextBlockView(
+        block: block,
+        onChanged: onChanged,
+        autofocus: autofocus,
+      ),
+      BlockType.drawing => DrawingBlockView(
+        block: block,
+        paper: paper,
+        fingerDraws: fingerDraws,
+        onChanged: onChanged,
+      ),
+      _ => Padding(
+        padding: const EdgeInsets.all(8),
+        child: Text('Blok typu ${block.type.name} zatím neumím zobrazit.'),
+      ),
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ReorderableDragStartListener(
+            index: index,
+            child: const Padding(
+              padding: EdgeInsets.fromLTRB(4, 8, 4, 8),
+              child: Icon(
+                Icons.drag_indicator,
+                size: 20,
+                color: Colors.black26,
+              ),
+            ),
+          ),
+          Expanded(child: content),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert, size: 20, color: Colors.black38),
+            onSelected: (v) => switch (v) {
+              'text' => onInsertBelow(BlockType.text),
+              'drawing' => onInsertBelow(BlockType.drawing),
+              'delete' => onDelete(),
+              _ => null,
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'text', child: Text('Vložit text pod')),
+              PopupMenuItem(value: 'drawing', child: Text('Vložit kresbu pod')),
+              PopupMenuItem(value: 'delete', child: Text('Smazat blok')),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
