@@ -104,6 +104,8 @@ class _LivePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final s = c.current;
     if (s != null) paintStroke(canvas, s, c.predicted);
+    final shape = c.currentShape;
+    if (shape != null) paintShape(canvas, shape);
   }
 
   @override

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../blocks/drawing_block.dart';
 import '../../blocks/text_block.dart';
 import '../../data/providers.dart';
+import '../../ink/ink_controller.dart';
 import '../notebooks/notebook_dialog.dart';
 
 /// Smí v sešitu kreslit prst? Výchozí ne: prst roluje, kreslí pero a myš.
@@ -40,11 +41,16 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
   }
 
   Future<void> _add(BlockType type, {String? after, String? before}) async {
+    final paper = ref.read(notebookProvider(widget.notebookId))?.paper;
     final b = await ref
         .read(blockRepositoryProvider)
         .createBlock(
           notebookId: widget.notebookId,
           type: type,
+          // Nová kresba dostane papír sešitu a dál si ho drží sama.
+          data: type == BlockType.drawing && paper != null
+              ? {'paper': paper.name}
+              : const {},
           after: after,
           before: before,
         );
@@ -285,6 +291,16 @@ const penColors = <int>[
   0xFF9E9E9E,
 ];
 
+/// Nástroje kresby s ikonou a názvem.
+const drawTools = <(DrawTool, IconData, String)>[
+  (DrawTool.pen, Icons.edit_outlined, 'Pero'),
+  (DrawTool.line, Icons.horizontal_rule, 'Čára'),
+  (DrawTool.arrow, Icons.arrow_right_alt, 'Šipka'),
+  (DrawTool.rect, Icons.crop_square, 'Obdélník'),
+  (DrawTool.circle, Icons.circle_outlined, 'Kružnice'),
+  (DrawTool.eraser, Icons.cleaning_services_outlined, 'Guma'),
+];
+
 /// Tloušťky pera (logické pixely při středním tlaku).
 const penWidths = <(double, String)>[
   (1.5, 'Tenká'),
@@ -306,14 +322,9 @@ class _PenToolButton extends ConsumerWidget {
         showDragHandle: true,
         builder: (_) => const _PenToolSheet(),
       ),
-      icon: Container(
-        width: 22,
-        height: 22,
-        decoration: BoxDecoration(
-          color: Color(tool.color),
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white, width: 2),
-        ),
+      icon: Icon(
+        drawTools.firstWhere((d) => d.$1 == tool.tool).$2,
+        color: Color(tool.color),
       ),
     );
   }
@@ -333,6 +344,22 @@ class _PenToolSheet extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const Text('Nástroj'),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (t, icon, name) in drawTools)
+                  ChoiceChip(
+                    avatar: Icon(icon, size: 18),
+                    label: Text(name),
+                    selected: tool.tool == t,
+                    onSelected: (_) => n.setTool(t),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 20),
             const Text('Barva pera'),
             const SizedBox(height: 12),
             Wrap(

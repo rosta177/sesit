@@ -2,6 +2,7 @@ import 'package:core/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../ink/handwriting.dart';
+import '../ink/ink_controller.dart';
 import 'local_store.dart';
 import 'repositories.dart';
 
@@ -44,9 +45,20 @@ final handwritingProvider = Provider<HandwritingRecognizer>((ref) {
 
 /// Nástroj pera v sešitu: barva a tloušťka.
 class InkTool {
-  const InkTool({this.color = 0xFF1A1A1A, this.width = 2.5});
+  const InkTool({
+    this.color = 0xFF1A1A1A,
+    this.width = 2.5,
+    this.tool = DrawTool.pen,
+  });
   final int color;
   final double width;
+  final DrawTool tool;
+
+  InkTool copyWith({int? color, double? width, DrawTool? tool}) => InkTool(
+    color: color ?? this.color,
+    width: width ?? this.width,
+    tool: tool ?? this.tool,
+  );
 }
 
 final inkToolProvider = NotifierProvider<InkToolNotifier, InkTool>(
@@ -56,6 +68,7 @@ final inkToolProvider = NotifierProvider<InkToolNotifier, InkTool>(
 class InkToolNotifier extends Notifier<InkTool> {
   @override
   InkTool build() => const InkTool();
-  void setColor(int c) => state = InkTool(color: c, width: state.width);
-  void setWidth(double w) => state = InkTool(color: state.color, width: w);
+  void setColor(int c) => state = state.copyWith(color: c);
+  void setWidth(double w) => state = state.copyWith(width: w);
+  void setTool(DrawTool t) => state = state.copyWith(tool: t);
 }

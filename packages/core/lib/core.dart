@@ -7,4 +7,5 @@ library;
 export 'src/fractional_index.dart';
 export 'src/models.dart';
 export 'src/ink.dart';
+export 'src/shapes.dart';
 export 'src/search_text.dart';

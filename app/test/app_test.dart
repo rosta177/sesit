@@ -40,6 +40,31 @@ void main() {
     expect(blocks.single.searchText, 'zmerit vrtacku');
   });
 
+  testWidgets('kresba si drží papír i po změně papíru sešitu', (tester) async {
+    final store = LocalStore.inMemory();
+    final nb = await store.createNotebook(
+      title: 'A',
+      color: 0,
+      paper: Paper.grid,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [localStoreProvider.overrideWithValue(store)],
+        child: const ZapisnikApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kresba'));
+    await tester.pumpAndSettle();
+    await store.updateNotebook(nb.copyWith(paper: Paper.plain));
+    await tester.pumpAndSettle();
+    final block = (await store.watchBlocks(nb.id).first).single;
+    expect(block.data['paper'], 'grid');
+    expect(find.text('Čtverečkovaný'), findsOneWidget);
+  });
+
   testWidgets('pero kreslí, prst po peru už ne', (tester) async {
     final ink = InkController();
     await tester.pumpWidget(

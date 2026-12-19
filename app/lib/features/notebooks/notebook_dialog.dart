@@ -142,7 +142,7 @@ class _NotebookDialogState extends State<_NotebookDialog> {
               ],
             ),
             const SizedBox(height: 16),
-            const Text('Papír'),
+            const Text('Papír pro nové kresby'),
             const SizedBox(height: 8),
             SegmentedButton<Paper>(
               segments: [

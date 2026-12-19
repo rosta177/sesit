@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:core/core.dart';
@@ -8,10 +9,30 @@ import 'package:flutter/gestures.dart';
 ///
 /// Hotové tahy a živý tah mají samostatné notifikace, aby se při kreslení
 /// překreslovala jen vrstva s aktuálním tahem (architektura kap. 7.2).
+/// Nástroj kreslicí plochy.
+enum DrawTool { pen, line, arrow, rect, circle, eraser }
+
 class InkController {
-  InkController({List<InkStroke>? strokes}) : strokes = strokes ?? [];
+  InkController({List<InkStroke>? strokes, List<InkShape>? shapes})
+    : strokes = strokes ?? [],
+      shapes = shapes ?? [] {
+    _history.addAll(this.strokes);
+    _history.addAll(this.shapes);
+  }
 
   final List<InkStroke> strokes;
+  final List<InkShape> shapes;
+
+  /// Pořadí přidaných tahů a tvarů pro „zpět“.
+  final List<Object> _history = [];
+
+  DrawTool tool = DrawTool.pen;
+
+  /// Krok mřížky pro přichytávání tvarů, `null` = bez mřížky.
+  double? gridStep;
+
+  /// Rozpracovaný tvar.
+  InkShape? currentShape;
 
   /// Mění se po dokončení tahu, smazání nebo vymazání plochy.
   final committed = Signal();
@@ -37,7 +58,7 @@ class InkController {
   /// Volá se po dokončení tahu nebo smazání, pro ukládání.
   VoidCallback? onChanged;
 
-  bool get isEmpty => strokes.isEmpty && current == null;
+  bool get isEmpty => strokes.isEmpty && shapes.isEmpty && current == null;
 
   static InkInput inputOf(PointerDeviceKind kind) => switch (kind) {
     PointerDeviceKind.stylus => InkInput.stylus,
@@ -83,8 +104,27 @@ class InkController {
       return;
     }
     _activePointer = e.pointer;
-    if (e.kind == PointerDeviceKind.invertedStylus) {
+    if (e.kind == PointerDeviceKind.invertedStylus || tool == DrawTool.eraser) {
       _erase(e.localPosition);
+      return;
+    }
+    if (tool != DrawTool.pen) {
+      final p = _snapPoint(e.localPosition);
+      currentShape = InkShape(
+        kind: switch (tool) {
+          DrawTool.arrow => ShapeKind.arrow,
+          DrawTool.rect => ShapeKind.rect,
+          DrawTool.circle => ShapeKind.circle,
+          _ => ShapeKind.line,
+        },
+        x1: p.dx,
+        y1: p.dy,
+        x2: p.dx,
+        y2: p.dy,
+        color: color,
+        width: width,
+      );
+      live.notify();
       return;
     }
     _strokeStart = e.timeStamp;
@@ -96,8 +136,19 @@ class InkController {
 
   void pointerMove(PointerMoveEvent e) {
     if (e.pointer != _activePointer) return;
-    if (e.kind == PointerDeviceKind.invertedStylus) {
+    if (e.kind == PointerDeviceKind.invertedStylus || tool == DrawTool.eraser) {
       _erase(e.localPosition);
+      return;
+    }
+    final shape = currentShape;
+    if (shape != null) {
+      var end = _snapPoint(e.localPosition);
+      if (shape.kind == ShapeKind.line || shape.kind == ShapeKind.arrow) {
+        final a = snapAngle(shape.x1, shape.y1, end.dx, end.dy);
+        end = ui.Offset(a.x, a.y);
+      }
+      currentShape = shape.withEnd(end.dx, end.dy);
+      live.notify();
       return;
     }
     final s = current;
@@ -110,11 +161,24 @@ class InkController {
   void pointerUp(PointerEvent e) {
     if (e.pointer != _activePointer) return;
     _activePointer = null;
+    final shape = currentShape;
+    currentShape = null;
+    if (shape != null) {
+      if (!shape.isDegenerate) {
+        shapes.add(shape);
+        _history.add(shape);
+        _invalidate();
+        onChanged?.call();
+      }
+      live.notify();
+      return;
+    }
     final s = current;
     current = null;
     predicted = const [];
     if (s != null && s.points.isNotEmpty) {
       strokes.add(s);
+      _history.add(s);
       _invalidate();
       onChanged?.call();
     }
@@ -125,8 +189,15 @@ class InkController {
     if (e.pointer != _activePointer) return;
     _activePointer = null;
     current = null;
+    currentShape = null;
     predicted = const [];
     live.notify();
+  }
+
+  ui.Offset _snapPoint(ui.Offset p) {
+    final g = gridStep;
+    if (g == null) return p;
+    return ui.Offset(snapToGrid(p.dx, g), snapToGrid(p.dy, g));
   }
 
   InkPoint _point(PointerEvent e) => InkPoint(
@@ -137,15 +208,17 @@ class InkController {
   );
 
   void _erase(ui.Offset p) {
-    const r2 = 12.0 * 12.0;
-    final before = strokes.length;
+    const r = 12.0;
+    final before = strokes.length + shapes.length;
     strokes.removeWhere(
       (s) => s.points.any((q) {
         final dx = q.x - p.dx, dy = q.y - p.dy;
-        return dx * dx + dy * dy < r2;
+        return dx * dx + dy * dy < r * r;
       }),
     );
-    if (strokes.length != before) {
+    shapes.removeWhere((s) => s.distanceTo(p.dx, p.dy) < r);
+    if (strokes.length + shapes.length != before) {
+      _history.removeWhere((o) => !strokes.contains(o) && !shapes.contains(o));
       _invalidate();
       onChanged?.call();
     }
@@ -153,6 +226,8 @@ class InkController {
 
   void clear() {
     strokes.clear();
+    shapes.clear();
+    _history.clear();
     current = null;
     _invalidate();
     onChanged?.call();
@@ -160,8 +235,10 @@ class InkController {
   }
 
   void undo() {
-    if (strokes.isEmpty) return;
-    strokes.removeLast();
+    if (_history.isEmpty) return;
+    final last = _history.removeLast();
+    strokes.remove(last);
+    shapes.remove(last);
     _invalidate();
     onChanged?.call();
   }
@@ -169,6 +246,7 @@ class InkController {
   /// Přidá hotové tahy najednou (zátěžový test).
   void addAll(Iterable<InkStroke> more) {
     strokes.addAll(more);
+    _history.addAll(more);
     _invalidate();
     onChanged?.call();
   }
@@ -187,6 +265,9 @@ class InkController {
     final canvas = ui.Canvas(rec);
     for (final s in strokes) {
       paintStroke(canvas, s, const []);
+    }
+    for (final s in shapes) {
+      paintShape(canvas, s);
     }
     return _cache = rec.endRecording();
   }
@@ -241,5 +322,39 @@ void paintStroke(ui.Canvas canvas, InkStroke s, List<InkPoint> predicted) {
     final a = pts[i - 1], b = pts[i];
     paint.strokeWidth = s.widthAt((a.pressure + b.pressure) / 2);
     canvas.drawLine(ui.Offset(a.x, a.y), ui.Offset(b.x, b.y), paint);
+  }
+}
+
+/// Vykreslí geometrický tvar.
+void paintShape(ui.Canvas canvas, InkShape s) {
+  final paint = ui.Paint()
+    ..color = ui.Color(s.color)
+    ..strokeWidth = s.width
+    ..strokeCap = ui.StrokeCap.round
+    ..strokeJoin = ui.StrokeJoin.round
+    ..style = ui.PaintingStyle.stroke
+    ..isAntiAlias = true;
+  final a = ui.Offset(s.x1, s.y1), b = ui.Offset(s.x2, s.y2);
+  switch (s.kind) {
+    case ShapeKind.line:
+      canvas.drawLine(a, b, paint);
+    case ShapeKind.arrow:
+      canvas.drawLine(a, b, paint);
+      final d = b - a;
+      if (d.distance < 1) return;
+      final head = math.max(10.0, s.width * 4);
+      final ang = d.direction;
+      for (final side in [-1, 1]) {
+        final t = ang + math.pi + side * 0.45;
+        canvas.drawLine(
+          b,
+          b + ui.Offset(math.cos(t) * head, math.sin(t) * head),
+          paint,
+        );
+      }
+    case ShapeKind.rect:
+      canvas.drawRect(ui.Rect.fromPoints(a, b), paint);
+    case ShapeKind.circle:
+      canvas.drawCircle(a, s.radius, paint);
   }
 }

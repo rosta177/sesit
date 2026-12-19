@@ -5,7 +5,7 @@ import 'features/notebook/notebook_screen.dart';
 import 'features/notebooks/notebooks_screen.dart';
 import 'ink/pen_test_screen.dart';
 
-final _router = GoRouter(
+GoRouter _createRouter() => GoRouter(
   routes: [
     GoRoute(
       path: '/',
@@ -22,8 +22,21 @@ final _router = GoRouter(
   ],
 );
 
-class ZapisnikApp extends StatelessWidget {
+class ZapisnikApp extends StatefulWidget {
   const ZapisnikApp({super.key});
+
+  @override
+  State<ZapisnikApp> createState() => _ZapisnikAppState();
+}
+
+class _ZapisnikAppState extends State<ZapisnikApp> {
+  final _router = _createRouter();
+
+  @override
+  void dispose() {
+    _router.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

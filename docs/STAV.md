@@ -35,6 +35,12 @@ Kreslení i diktování fungují. Doplněno podle zpětné vazby:
   v psaní. Přepis je sbalitelný popisek pod kresbou, jde ručně opravit
   a slouží pro hledání. Model češtiny (~20 MB) se stáhne při prvním psaní.
 
+- Papír patří každé kresbě zvlášť. Změna papíru sešitu platí jen pro nové
+  kresby, u existující kresby jde papír změnit pod ní.
+- Nástroje kresby: pero, čára, šipka, obdélník, kružnice, guma; čára a šipka
+  se přichytávají na úhly po 15°, tvary na čtverečkovaném papíře na mřížku.
+  Tlačítko Zpět pod každou kresbou.
+
 ## Další krok
 
 1. **Majitel:** nainstalovat APK na tablet, projít Test pera s predikcí
