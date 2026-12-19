@@ -24,6 +24,10 @@ abstract interface class BlockRepository {
   /// Nesmazané bloky jednoho sešitu seřazené podle [Block.order].
   Stream<List<Block>> watchBlocks(String notebookId);
 
+  /// Nesmazané bloky ze všech sešitů, od nejnovějších podle [Block.createdAt].
+  /// Podklad pro chronologický přehled a hledání.
+  Stream<List<Block>> watchAllBlocks();
+
   /// Vytvoří blok mezi bloky s pořadím [after] a [before]
   /// (`null` = začátek nebo konec sešitu).
   Future<Block> createBlock({

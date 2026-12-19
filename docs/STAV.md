@@ -41,6 +41,12 @@ Kreslení i diktování fungují. Doplněno podle zpětné vazby:
   se přichytávají na úhly po 15°, tvary na čtverečkovaném papíře na mřížku.
   Tlačítko Zpět pod každou kresbou.
 
+- Chronologický přehled (tlačítko Přehled na úvodní obrazovce): bloky ze
+  všech sešitů podle data vzniku, seskupené po dnech, filtr na sešity
+  a období, náhled kresby. Klepnutí otevře sešit a posune ho na blok.
+- Hledání (lupa): ve všech sešitech, bez ohledu na diakritiku, v textu
+  i v přepisu rukopisu, s prokliknutím na blok.
+
 ## Další krok
 
 1. **Majitel:** nainstalovat APK na tablet, projít Test pera s predikcí

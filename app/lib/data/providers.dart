@@ -72,3 +72,7 @@ class InkToolNotifier extends Notifier<InkTool> {
   void setWidth(double w) => state = state.copyWith(width: w);
   void setTool(DrawTool t) => state = state.copyWith(tool: t);
 }
+
+final allBlocksProvider = StreamProvider<List<Block>>(
+  (ref) => ref.watch(blockRepositoryProvider).watchAllBlocks(),
+);

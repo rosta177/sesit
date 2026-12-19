@@ -31,10 +31,20 @@ class NotebooksScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Zápisník'),
         actions: [
+          IconButton(
+            tooltip: 'Hledat',
+            icon: const Icon(Icons.search),
+            onPressed: () => context.go('/hledat'),
+          ),
           TextButton.icon(
+            onPressed: () => context.go('/prehled'),
+            icon: const Icon(Icons.view_timeline_outlined),
+            label: const Text('Přehled'),
+          ),
+          IconButton(
+            tooltip: 'Test pera',
+            icon: const Icon(Icons.speed_outlined),
             onPressed: () => context.go('/test-pera'),
-            icon: const Icon(Icons.draw_outlined),
-            label: const Text('Test pera'),
           ),
         ],
       ),

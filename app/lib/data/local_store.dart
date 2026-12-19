@@ -165,6 +165,18 @@ class LocalStore implements NotebookRepository, BlockRepository {
       _watch(() => _sortedBlocks(notebookId));
 
   @override
+  Stream<List<Block>> watchAllBlocks() => _watch(() {
+    final live = {
+      for (final n in _notebooks.values)
+        if (!n.deleted) n.id,
+    };
+    return _blocks.values
+        .where((b) => !b.deleted && live.contains(b.notebookId))
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  });
+
+  @override
   Future<Block> createBlock({
     required String notebookId,
     required BlockType type,

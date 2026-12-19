@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'features/notebook/notebook_screen.dart';
 import 'features/notebooks/notebooks_screen.dart';
+import 'features/search/search_screen.dart';
+import 'features/timeline/timeline_screen.dart';
 import 'ink/pen_test_screen.dart';
 
 GoRouter _createRouter() => GoRouter(
@@ -13,9 +15,13 @@ GoRouter _createRouter() => GoRouter(
       routes: [
         GoRoute(
           path: 'sesit/:id',
-          builder: (_, state) =>
-              NotebookScreen(notebookId: state.pathParameters['id']!),
+          builder: (_, state) => NotebookScreen(
+            notebookId: state.pathParameters['id']!,
+            focusBlockId: state.uri.queryParameters['blok'],
+          ),
         ),
+        GoRoute(path: 'prehled', builder: (_, _) => const TimelineScreen()),
+        GoRoute(path: 'hledat', builder: (_, _) => const SearchScreen()),
         GoRoute(path: 'test-pera', builder: (_, _) => const PenTestScreen()),
       ],
     ),

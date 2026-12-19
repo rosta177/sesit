@@ -23,8 +23,15 @@ class _FingerDraws extends Notifier<bool> {
 
 /// Sešit: jeden dlouhý dokument z bloků pod sebou.
 class NotebookScreen extends ConsumerStatefulWidget {
-  const NotebookScreen({super.key, required this.notebookId});
+  const NotebookScreen({
+    super.key,
+    required this.notebookId,
+    this.focusBlockId,
+  });
   final String notebookId;
+
+  /// Blok, na který se má sešit po otevření posunout (z přehledu, hledání).
+  final String? focusBlockId;
 
   @override
   ConsumerState<NotebookScreen> createState() => _NotebookScreenState();
@@ -33,6 +40,34 @@ class NotebookScreen extends ConsumerStatefulWidget {
 class _NotebookScreenState extends ConsumerState<NotebookScreen> {
   final _scroll = ScrollController();
   String? _focusBlockId;
+  final _anchors = <String, GlobalKey>{};
+  String? _highlightId;
+  bool _scrolledToTarget = false;
+
+  /// Posune seznam na blok. Seznam je líný, takže blok mimo obrazovku
+  /// ještě nemusí existovat: nejdřív se skočí na odhadnutou polohu.
+  void _scrollToBlock(String id, int index, int count, [int attempt = 0]) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final ctx = _anchors[id]?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.1,
+          duration: const Duration(milliseconds: 300),
+        );
+        setState(() => _highlightId = id);
+        Future.delayed(const Duration(seconds: 2), () {
+          if (mounted) setState(() => _highlightId = null);
+        });
+        return;
+      }
+      if (attempt > 5) return;
+      final max = _scroll.position.maxScrollExtent;
+      _scroll.jumpTo(count <= 1 ? 0 : max * index / (count - 1));
+      _scrollToBlock(id, index, count, attempt + 1);
+    });
+  }
 
   @override
   void dispose() {
@@ -133,46 +168,61 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
       body: blocks.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Chyba: $e')),
-        data: (list) => ScrollConfiguration(
-          // Pero seznam neroluje, aby šlo kreslit; roluje prst a kolečko myši.
-          behavior: ScrollConfiguration.of(context).copyWith(
-            dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.trackpad},
-          ),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 900),
-              child: ReorderableListView.builder(
-                scrollController: _scroll,
-                buildDefaultDragHandles: false,
-                padding: const EdgeInsets.fromLTRB(4, 8, 8, 120),
-                itemCount: list.length,
-                onReorderItem: (from, to) {
-                  if (to == from) return;
-                  final rest = [...list]..removeAt(from);
-                  final after = to == 0 ? null : rest[to - 1].order;
-                  final before = to >= rest.length ? null : rest[to].order;
-                  repo.moveBlock(list[from].id, after: after, before: before);
-                },
-                itemBuilder: (context, i) {
-                  final b = list[i];
-                  final next = i + 1 < list.length ? list[i + 1].order : null;
-                  return _BlockRow(
-                    key: ValueKey(b.id),
-                    index: i,
-                    block: b,
-                    paper: nb.paper,
-                    fingerDraws: fingerDraws,
-                    autofocus: b.id == _focusBlockId,
-                    onChanged: (data) => repo.updateBlockData(b.id, data),
-                    onDelete: () => repo.deleteBlock(b.id),
-                    onInsertBelow: (type) =>
-                        _add(type, after: b.order, before: next),
-                  );
-                },
+        data: (list) {
+          final target = widget.focusBlockId;
+          if (target != null && !_scrolledToTarget) {
+            final idx = list.indexWhere((b) => b.id == target);
+            if (idx >= 0) {
+              _scrolledToTarget = true;
+              _scrollToBlock(target, idx, list.length);
+            }
+          }
+          return ScrollConfiguration(
+            // Pero seznam neroluje, aby šlo kreslit; roluje prst a kolečko myši.
+            behavior: ScrollConfiguration.of(context).copyWith(
+              dragDevices: {
+                PointerDeviceKind.touch,
+                PointerDeviceKind.trackpad,
+              },
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 900),
+                child: ReorderableListView.builder(
+                  scrollController: _scroll,
+                  buildDefaultDragHandles: false,
+                  padding: const EdgeInsets.fromLTRB(4, 8, 8, 120),
+                  itemCount: list.length,
+                  onReorderItem: (from, to) {
+                    if (to == from) return;
+                    final rest = [...list]..removeAt(from);
+                    final after = to == 0 ? null : rest[to - 1].order;
+                    final before = to >= rest.length ? null : rest[to].order;
+                    repo.moveBlock(list[from].id, after: after, before: before);
+                  },
+                  itemBuilder: (context, i) {
+                    final b = list[i];
+                    final next = i + 1 < list.length ? list[i + 1].order : null;
+                    return _BlockRow(
+                      key: ValueKey(b.id),
+                      anchorKey: _anchors.putIfAbsent(b.id, GlobalKey.new),
+                      highlighted: b.id == _highlightId,
+                      index: i,
+                      block: b,
+                      paper: nb.paper,
+                      fingerDraws: fingerDraws,
+                      autofocus: b.id == _focusBlockId,
+                      onChanged: (data) => repo.updateBlockData(b.id, data),
+                      onDelete: () => repo.deleteBlock(b.id),
+                      onInsertBelow: (type) =>
+                          _add(type, after: b.order, before: next),
+                    );
+                  },
+                ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
       bottomNavigationBar: SafeArea(
         child: Padding(
@@ -204,6 +254,8 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
 class _BlockRow extends StatelessWidget {
   const _BlockRow({
     super.key,
+    required this.anchorKey,
+    required this.highlighted,
     required this.index,
     required this.block,
     required this.paper,
@@ -214,6 +266,8 @@ class _BlockRow extends StatelessWidget {
     required this.onInsertBelow,
   });
 
+  final GlobalKey anchorKey;
+  final bool highlighted;
   final int index;
   final Block block;
   final Paper paper;
@@ -242,7 +296,13 @@ class _BlockRow extends StatelessWidget {
         child: Text('Blok typu ${block.type.name} zatím neumím zobrazit.'),
       ),
     };
-    return Padding(
+    return AnimatedContainer(
+      key: anchorKey,
+      duration: const Duration(milliseconds: 400),
+      decoration: BoxDecoration(
+        color: highlighted ? const Color(0x331E88E5) : null,
+        borderRadius: BorderRadius.circular(6),
+      ),
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
