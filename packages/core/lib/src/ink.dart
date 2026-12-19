@@ -115,3 +115,65 @@ List<InkPoint> predictPoints(
       ),
   ];
 }
+
+/// Obdélník ohraničující tah.
+({double top, double bottom, double left, double right}) strokeBounds(
+  InkStroke s,
+) {
+  var top = double.infinity, bottom = -double.infinity;
+  var left = double.infinity, right = -double.infinity;
+  for (final p in s.points) {
+    if (p.y < top) top = p.y;
+    if (p.y > bottom) bottom = p.y;
+    if (p.x < left) left = p.x;
+    if (p.x > right) right = p.x;
+  }
+  return (top: top, bottom: bottom, left: left, right: right);
+}
+
+/// Rozdělí tahy do řádků textu podle svislé polohy.
+///
+/// Rozpoznávání rukopisu funguje nejlépe po jednotlivých řádcích. Tah patří
+/// do řádku, když se jeho svislý střed vejde do svislého rozsahu řádku.
+/// Řádky jsou seřazené shora dolů, tahy v řádku zleva doprava.
+List<List<InkStroke>> groupStrokesIntoLines(List<InkStroke> strokes) {
+  final items = [
+    for (final s in strokes)
+      if (s.points.isNotEmpty) (stroke: s, b: strokeBounds(s)),
+  ];
+  // Vyšší tahy první: určí výšku řádku, drobné tahy (tečky, háčky)
+  // se k nim pak přidají.
+  items.sort((a, b) => (b.b.bottom - b.b.top).compareTo(a.b.bottom - a.b.top));
+  final lines = <({List<InkStroke> strokes, double top, double bottom})>[];
+  for (final it in items) {
+    final mid = (it.b.top + it.b.bottom) / 2;
+    final h = it.b.bottom - it.b.top;
+    var placed = false;
+    for (var i = 0; i < lines.length; i++) {
+      final l = lines[i];
+      // Malá rezerva nad řádkem pro háčky a čárky.
+      final slack = (l.bottom - l.top) * 0.35;
+      if (mid >= l.top - slack && mid <= l.bottom + slack) {
+        l.strokes.add(it.stroke);
+        // Řádek roste jen o tahy podobné výšky, ne o přes něj nakreslenou čáru.
+        final grow = h <= (l.bottom - l.top) * 1.5;
+        lines[i] = (
+          strokes: l.strokes,
+          top: grow && it.b.top < l.top ? it.b.top : l.top,
+          bottom: grow && it.b.bottom > l.bottom ? it.b.bottom : l.bottom,
+        );
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) {
+      lines.add((strokes: [it.stroke], top: it.b.top, bottom: it.b.bottom));
+    }
+  }
+  lines.sort((a, b) => a.top.compareTo(b.top));
+  return [
+    for (final l in lines)
+      l.strokes
+        ..sort((a, b) => strokeBounds(a).left.compareTo(strokeBounds(b).left)),
+  ];
+}

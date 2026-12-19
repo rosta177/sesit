@@ -17,6 +17,7 @@ dependencies:
   go_router: ^18.2.1
   shared_preferences: ^2.5.6
   uuid: ^4.7.0
+  google_mlkit_digital_ink_recognition: ^1.0.3
 
 dev_dependencies:
   flutter_test:

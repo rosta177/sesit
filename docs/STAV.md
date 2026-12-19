@@ -23,6 +23,18 @@ _Aktualizováno 19. 12. 2026._
 - GitHub Actions: analýza, testy, APK (předběžné vydání `prototyp`)
   a webová verze (GitHub Pages z hlavní větve).
 
+## Po prvním testu na tabletu (19. 12.)
+
+Kreslení i diktování fungují. Doplněno podle zpětné vazby:
+
+- Volba barvy (8 barev) a tloušťky pera v sešitu, tlačítko s barevným
+  kolečkem vedle Text a Kresba.
+- Psaní perem do textového bloku už systém nepřevádí na text. Rukopis
+  patří do bloku kresby, kde zůstane.
+- Převod rukopisu na text (ML Kit, čeština) běží na Androidu po krátké pauze
+  v psaní. Přepis je sbalitelný popisek pod kresbou, jde ručně opravit
+  a slouží pro hledání. Model češtiny (~20 MB) se stáhne při prvním psaní.
+
 ## Další krok
 
 1. **Majitel:** nainstalovat APK na tablet, projít Test pera s predikcí

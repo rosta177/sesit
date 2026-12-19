@@ -67,6 +67,9 @@ class _TextBlockViewState extends State<TextBlockView> {
       maxLines: null,
       keyboardType: TextInputType.multiline,
       onChanged: _onText,
+      // Systémový převod psaní perem na text v políčku se vypíná: rukopis
+      // patří do bloku kresby, kde zůstane a přepis se k němu přidá.
+      stylusHandwritingEnabled: false,
       onTapOutside: (_) {
         _focus.unfocus();
         _save();

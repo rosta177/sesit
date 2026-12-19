@@ -234,6 +234,9 @@ class LocalStore implements NotebookRepository, BlockRepository {
   static String _searchTextFor(BlockType type, Map<String, Object?> data) =>
       switch (type) {
         BlockType.text => normalizeForSearch((data['text'] as String?) ?? ''),
+        BlockType.drawing => normalizeForSearch(
+          (data['recognizedText'] as String?) ?? '',
+        ),
         _ => '',
       };
 }

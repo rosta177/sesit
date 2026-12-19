@@ -2,6 +2,7 @@ import 'package:core/core.dart';
 import 'package:test/test.dart';
 
 void main() {
+  lineGroupingTests();
   test('sešit přežije serializaci', () {
     final n = Notebook(
       id: 'n1',
@@ -71,5 +72,25 @@ void main() {
     ];
     final pred = predictPoints(pts, maxDistance: 30);
     expect(pred.last.x - pts.last.x, closeTo(30, 0.01));
+  });
+}
+
+InkStroke _line(double x, double y, double w, double h) => InkStroke(
+  color: 0,
+  width: 2,
+  input: InkInput.stylus,
+  points: [InkPoint(x, y, 0.5, 0), InkPoint(x + w, y + h, 0.5, 10)],
+);
+
+void lineGroupingTests() {
+  test('tahy se rozdělí do řádků shora dolů a zleva doprava', () {
+    final a = _line(100, 10, 20, 40); // řádek 1, vpravo
+    final b = _line(10, 12, 20, 38); // řádek 1, vlevo
+    final dot = _line(50, 0, 2, 2); // háček nad řádkem 1
+    final c = _line(10, 100, 30, 40); // řádek 2
+    final lines = groupStrokesIntoLines([c, a, dot, b]);
+    expect(lines, hasLength(2));
+    expect(lines[0], [b, dot, a]);
+    expect(lines[1], [c]);
   });
 }
