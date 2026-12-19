@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:material_ui/material_ui.dart';
 
 import '../../blocks/drawing_block.dart';
+import '../../blocks/table_block.dart';
 import '../../blocks/text_block.dart';
 import '../../data/providers.dart';
 import '../../ink/ink_controller.dart';
@@ -83,9 +84,11 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
           notebookId: widget.notebookId,
           type: type,
           // Nová kresba dostane papír sešitu a dál si ho drží sama.
-          data: type == BlockType.drawing && paper != null
-              ? {'paper': paper.name}
-              : const {},
+          data: switch (type) {
+            BlockType.drawing when paper != null => {'paper': paper.name},
+            BlockType.table => TableBlockView.emptyData(),
+            _ => const {},
+          },
           after: after,
           before: before,
         );
@@ -230,19 +233,35 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              FilledButton.tonalIcon(
-                onPressed: () => _add(BlockType.text),
-                icon: const Icon(Icons.notes),
-                label: const Text('Text'),
+              // Na úzkém telefonu se lišta dá posunout do strany.
+              Flexible(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      FilledButton.tonalIcon(
+                        onPressed: () => _add(BlockType.text),
+                        icon: const Icon(Icons.notes),
+                        label: const Text('Text'),
+                      ),
+                      const SizedBox(width: 12),
+                      FilledButton.tonalIcon(
+                        onPressed: () => _add(BlockType.drawing),
+                        icon: const Icon(Icons.draw_outlined),
+                        label: const Text('Kresba'),
+                      ),
+                      const SizedBox(width: 12),
+                      FilledButton.tonalIcon(
+                        onPressed: () => _add(BlockType.table),
+                        icon: const Icon(Icons.table_chart_outlined),
+                        label: const Text('Tabulka'),
+                      ),
+                      const SizedBox(width: 12),
+                      const _PenToolButton(),
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(width: 12),
-              FilledButton.tonalIcon(
-                onPressed: () => _add(BlockType.drawing),
-                icon: const Icon(Icons.draw_outlined),
-                label: const Text('Kresba'),
-              ),
-              const SizedBox(width: 12),
-              const _PenToolButton(),
             ],
           ),
         ),
@@ -285,6 +304,7 @@ class _BlockRow extends StatelessWidget {
         onChanged: onChanged,
         autofocus: autofocus,
       ),
+      BlockType.table => TableBlockView(block: block, onChanged: onChanged),
       BlockType.drawing => DrawingBlockView(
         block: block,
         paper: paper,
@@ -324,12 +344,14 @@ class _BlockRow extends StatelessWidget {
             onSelected: (v) => switch (v) {
               'text' => onInsertBelow(BlockType.text),
               'drawing' => onInsertBelow(BlockType.drawing),
+              'table' => onInsertBelow(BlockType.table),
               'delete' => onDelete(),
               _ => null,
             },
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'text', child: Text('Vložit text pod')),
               PopupMenuItem(value: 'drawing', child: Text('Vložit kresbu pod')),
+              PopupMenuItem(value: 'table', child: Text('Vložit tabulku pod')),
               PopupMenuItem(value: 'delete', child: Text('Smazat blok')),
             ],
           ),

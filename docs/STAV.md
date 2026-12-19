@@ -47,6 +47,12 @@ Kreslení i diktování fungují. Doplněno podle zpětné vazby:
 - Hledání (lupa): ve všech sešitech, bez ohledu na diakritiku, v textu
   i v přepisu rukopisu, s prokliknutím na blok.
 
+- Tabulka se vzorci: buňky s textem, čísly (desetinná čárka) a vzorci
+  `=`, funkce SUMA, PRŮMĚR, MIN, MAX, POČET (i anglicky), odkazy a rozsahy,
+  chyby `#DĚLENÍ_0`, `#CYKLUS`, `#NÁZEV`. Řádky a sloupce přes záhlaví
+  (vložit, smazat), vložení tabulky ze schránky (Excel, Google Tabulky, CSV).
+  Odkazy ve vzorcích se při vložení či smazání řádku zatím neposouvají.
+
 ## Další krok
 
 1. **Majitel:** nainstalovat APK na tablet, projít Test pera s predikcí

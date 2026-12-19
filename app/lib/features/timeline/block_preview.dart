@@ -84,6 +84,35 @@ class BlockEntryTile extends StatelessWidget {
               ),
           ],
         );
+      case BlockType.table:
+        final cells = {
+          for (final e in ((block.data['cells'] as Map?) ?? const {}).entries)
+            e.key as String: e.value as String,
+        };
+        final sheet = Sheet(cells);
+        final rows = (block.data['rows'] as num?)?.toInt() ?? 0;
+        final cols = (block.data['cols'] as num?)?.toInt() ?? 0;
+        final lines = [
+          for (var r = 0; r < rows && r < 4; r++)
+            [
+              for (var c = 0; c < cols && c < 6; c++)
+                sheet.valueOf(cellAddress(c, r)).display,
+            ].join('  |  '),
+        ];
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.table_chart_outlined, size: 18),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                lines.join('\n'),
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        );
       default:
         return Text('Blok typu ${block.type.name}');
     }

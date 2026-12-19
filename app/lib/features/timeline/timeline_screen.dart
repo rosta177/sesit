@@ -179,6 +179,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     BlockType.drawing =>
       ((b.data['strokes'] as List?)?.isEmpty ?? true) &&
           ((b.data['shapes'] as List?)?.isEmpty ?? true),
+    BlockType.table => ((b.data['cells'] as Map?)?.isEmpty ?? true),
     _ => false,
   };
 }
