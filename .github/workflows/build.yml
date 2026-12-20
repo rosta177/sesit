@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   FLUTTER_VERSION: 3.50.3
@@ -72,7 +72,7 @@ jobs:
           PROPS
       - run: flutter pub get
       - name: Sestavit APK
-        run: cd app && flutter build apk --release --build-number=${{ github.run_number }}
+        run: cd app && flutter build apk --release --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }}
       - run: cp app/build/app/outputs/flutter-apk/app-release.apk zapisnik.apk
       - uses: actions/upload-artifact@v7
         with:
@@ -105,7 +105,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - name: Sestavit web
-        run: cd app && flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+        run: cd app && flutter build web --release --base-href "/${{ github.event.repository.name }}/" --dart-define=BUILD_NUMBER=${{ github.run_number }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: app/build/web

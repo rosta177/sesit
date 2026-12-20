@@ -70,6 +70,9 @@ class NotebooksScreen extends ConsumerWidget {
   }
 }
 
+/// Číslo sestavení z GitHub Actions, aby šlo poznat nainstalovanou verzi.
+const _build = String.fromEnvironment('BUILD_NUMBER', defaultValue: 'vývojové');
+
 class _PrototypeNote extends StatelessWidget {
   const _PrototypeNote();
 
@@ -77,8 +80,8 @@ class _PrototypeNote extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
     child: Text(
-      'Prototyp: data se zatím ukládají jen v tomto zařízení. '
-      'Přihlášení Googlem a synchronizace přijdou s Firebase.',
+      'Prototyp, sestavení $_build. Data se zatím ukládají jen v tomto '
+      'zařízení. Přihlášení Googlem a synchronizace přijdou s Firebase.',
       style: Theme.of(context).textTheme.bodySmall,
     ),
   );
