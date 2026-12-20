@@ -1,0 +1,12 @@
+name: core
+description: Doména Zápisníku v čistém Dartu (model, frakční indexy, tahy pera). Nezná Flutter ani Firebase.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.14.0
+
+dev_dependencies:
+  lints: ^6.1.0
+  test: ^1.30.0

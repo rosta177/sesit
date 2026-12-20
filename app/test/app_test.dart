@@ -1,0 +1,219 @@
+import 'package:core/core.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:zapisnik/app.dart';
+import 'package:zapisnik/blocks/photo_block.dart';
+import 'package:zapisnik/data/local_store.dart';
+import 'package:zapisnik/data/providers.dart';
+import 'package:zapisnik/ink/ink_canvas.dart';
+import 'package:zapisnik/ink/ink_controller.dart';
+
+void main() {
+  testWidgets('založení sešitu a textového bloku', (tester) async {
+    final store = LocalStore.inMemory();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [localStoreProvider.overrideWithValue(store)],
+        child: const ZapisnikApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Zatím žádný sešit. Založte první.'), findsOneWidget);
+
+    await tester.tap(find.text('Nový sešit'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Dílna');
+    await tester.tap(find.text('Uložit'));
+    await tester.pumpAndSettle();
+
+    // Po založení se sešit rovnou otevře jako volná stránka.
+    expect(find.text('Dílna'), findsOneWidget);
+    await tester.tap(find.text('Psát'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Změřit vrtačku');
+    await tester.pump(const Duration(seconds: 1));
+
+    final nb = (await store.watchNotebooks().first).single;
+    final blocks = await store.watchBlocks(nb.id).first;
+    expect(blocks.single.text, 'Změřit vrtačku');
+    expect(blocks.single.searchText, 'zmerit vrtacku');
+    expect(blocks.single.data['x'], isA<num>());
+  });
+
+  testWidgets('pero píše do stránky, blízké tahy tvoří jeden zápis', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = LocalStore.inMemory();
+    final nb = await store.createNotebook(title: 'A', color: 0);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [localStoreProvider.overrideWithValue(store)],
+        child: const ZapisnikApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A'));
+    await tester.pumpAndSettle();
+
+    Future<void> stroke(Offset from) async {
+      final g = await tester.createGesture(kind: PointerDeviceKind.stylus);
+      await g.down(from);
+      for (var i = 1; i <= 6; i++) {
+        await g.moveTo(from + Offset(i * 6.0, i * 2.0));
+      }
+      await g.up();
+      await tester.pump();
+    }
+
+    await stroke(const Offset(100, 200));
+    await stroke(const Offset(160, 205)); // vedle: stejný zápis
+    await stroke(const Offset(100, 900)); // daleko níž: nový zápis
+    await tester.pump(const Duration(seconds: 2));
+    final blocks = await store.watchBlocks(nb.id).first;
+    final drawings = blocks.where((b) => b.type == BlockType.drawing).toList();
+    expect(drawings, hasLength(2));
+    final counts = [
+      for (final d in drawings) (d.data['strokes'] as List).length,
+    ]..sort();
+    expect(counts, [1, 2]);
+    expect(drawings.every((d) => d.data['page'] == true), isTrue);
+  });
+
+  testWidgets('obrázek se zvětší dvěma prsty', (tester) async {
+    tester.view.physicalSize = const Size(1000, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = LocalStore.inMemory();
+    final nb = await store.createNotebook(title: 'C', color: 0);
+    final img = await store.createBlock(
+      notebookId: nb.id,
+      type: BlockType.photo,
+      data: const {
+        'media': 'web:x',
+        'x': 100.0,
+        'y': 100.0,
+        'w': 400.0,
+        'h': 300.0,
+      },
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [localStoreProvider.overrideWithValue(store)],
+        child: const ZapisnikApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('C'));
+    await tester.pumpAndSettle();
+    final center = tester.getCenter(find.byType(PhotoBlockView));
+    final a = await tester.createGesture(
+      kind: PointerDeviceKind.touch,
+      pointer: 1,
+    );
+    final b = await tester.createGesture(
+      kind: PointerDeviceKind.touch,
+      pointer: 2,
+    );
+    await a.down(center - const Offset(40, 0));
+    await b.down(center + const Offset(40, 0));
+    await tester.pump();
+    for (var i = 1; i <= 5; i++) {
+      await a.moveTo(center - Offset(40.0 + i * 8, 0));
+      await b.moveTo(center + Offset(40.0 + i * 8, 0));
+      await tester.pump();
+    }
+    await a.up();
+    await b.up();
+    await tester.pumpAndSettle();
+    final data = (await store.watchBlocks(nb.id).first)
+        .firstWhere((x) => x.id == img.id)
+        .data;
+    expect((data['w'] as num), closeTo(400 * 2, 1));
+    expect((data['h'] as num), closeTo(300 * 2, 1));
+  });
+
+  testWidgets('starší bloky pod sebou se rozmístí na stránku', (tester) async {
+    final store = LocalStore.inMemory();
+    final nb = await store.createNotebook(title: 'B', color: 0);
+    await store.createBlock(
+      notebookId: nb.id,
+      type: BlockType.text,
+      data: const {'text': 'první'},
+    );
+    await store.createBlock(
+      notebookId: nb.id,
+      type: BlockType.drawing,
+      data: const {
+        'height': 200.0,
+        'strokes': [
+          {
+            'color': 0,
+            'width': 2,
+            'input': 'stylus',
+            'points': [10, 10, 0.5, 0, 20, 20, 0.5, 8],
+          },
+        ],
+      },
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [localStoreProvider.overrideWithValue(store)],
+        child: const ZapisnikApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('B'));
+    await tester.pumpAndSettle();
+    final blocks = await store.watchBlocks(nb.id).first;
+    final text = blocks.firstWhere((b) => b.type == BlockType.text);
+    final drawing = blocks.firstWhere((b) => b.type == BlockType.drawing);
+    expect(text.data['y'], isA<num>());
+    expect(drawing.data['page'], isTrue);
+    final firstPoint =
+        (drawing.data['strokes'] as List).first['points'] as List;
+    expect(firstPoint[1], greaterThan((text.data['y'] as num) + 10));
+    expect(find.text('první'), findsOneWidget);
+  });
+
+  testWidgets('pero kreslí, prst po peru už ne', (tester) async {
+    final ink = InkController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InkCanvas(controller: ink, paper: Paper.grid),
+        ),
+      ),
+    );
+
+    final pen = await tester.createGesture(kind: PointerDeviceKind.stylus);
+    await pen.down(const Offset(100, 100));
+    for (var i = 1; i <= 10; i++) {
+      await pen.moveTo(Offset(100 + i * 5, 100 + i * 3));
+    }
+    await pen.up();
+    await tester.pump();
+    expect(ink.strokes, hasLength(1));
+    expect(ink.strokes.single.input, InkInput.stylus);
+    expect(ink.strokes.single.points.length, greaterThan(5));
+
+    final finger = await tester.createGesture(kind: PointerDeviceKind.touch);
+    await finger.down(const Offset(200, 200));
+    await finger.moveTo(const Offset(250, 250));
+    await finger.up();
+    await tester.pump();
+    expect(ink.strokes, hasLength(1), reason: 'odmítnutí dlaně');
+
+    final eraser = await tester.createGesture(
+      kind: PointerDeviceKind.invertedStylus,
+    );
+    await eraser.down(const Offset(125, 115));
+    await eraser.up();
+    await tester.pump();
+    expect(ink.strokes, isEmpty, reason: 'guma na peru maže tah');
+  });
+}

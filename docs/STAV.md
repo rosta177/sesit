@@ -1,0 +1,107 @@
+# Stav projektu
+
+_Aktualizováno 19. 12. 2026._
+
+## Hotovo
+
+- Kostra repozitáře podle architektury: `app/` (Flutter pro Android, web a iOS)
+  a `packages/core/` (čistý Dart, bez Flutteru a Firebase).
+- `core`: frakční indexy pro pořadí bloků, model sešitu a bloku se
+  serializací, model tahu pera, predikce hrotu, normalizace textu pro hledání.
+  Vše pod testy.
+- **Test pera** (obrazovka „Test pera“ v pravém horním rohu seznamu sešitů):
+  měří typ vstupu, tlak a náklon pera, počet bodů za sekundu, snímky za
+  sekundu, stáří bodu na začátku snímku, dobu vykreslení a odhad celkového
+  zpoždění. Přepínač predikce, kreslení prstem, guma na peru, zátěžový test
+  s 300 tahy a tlačítko pro zkopírování výsledku.
+- Kostra aplikace: seznam sešitů s barvou, pozadím a typem papíru, sešit
+  s textovými bloky a bloky kresby, přesouvání a mazání bloků, vkládání
+  bloku pod jiný. Data se zatím ukládají jen v zařízení (`LocalStore`)
+  za stejnými rozhraními, která později splní Firestore.
+- Odmítnutí dlaně: po prvním dotyku perem prst nekreslí. V sešitu pero
+  kreslí a prst roluje, kreslení prstem jde zapnout ikonou ruky.
+- GitHub Actions: analýza, testy, APK (předběžné vydání `prototyp`)
+  a webová verze (GitHub Pages z hlavní větve).
+
+## Po prvním testu na tabletu (19. 12.)
+
+Kreslení i diktování fungují. Doplněno podle zpětné vazby:
+
+- Volba barvy (8 barev) a tloušťky pera v sešitu, tlačítko s barevným
+  kolečkem vedle Text a Kresba.
+- Psaní perem do textového bloku už systém nepřevádí na text. Rukopis
+  patří do bloku kresby, kde zůstane.
+- Převod rukopisu na text (ML Kit, čeština) běží na Androidu po krátké pauze
+  v psaní. Přepis je sbalitelný popisek pod kresbou, jde ručně opravit
+  a slouží pro hledání. Model češtiny (~20 MB) se stáhne při prvním psaní.
+
+- Papír patří každé kresbě zvlášť. Změna papíru sešitu platí jen pro nové
+  kresby, u existující kresby jde papír změnit pod ní.
+- Nástroje kresby: pero, čára, šipka, obdélník, kružnice, guma; čára a šipka
+  se přichytávají na úhly po 15°, tvary na čtverečkovaném papíře na mřížku.
+  Tlačítko Zpět pod každou kresbou.
+
+- Chronologický přehled (tlačítko Přehled na úvodní obrazovce): bloky ze
+  všech sešitů podle data vzniku, seskupené po dnech, filtr na sešity
+  a období, náhled kresby. Klepnutí otevře sešit a posune ho na blok.
+- Hledání (lupa): ve všech sešitech, bez ohledu na diakritiku, v textu
+  i v přepisu rukopisu, s prokliknutím na blok.
+
+- Tabulka se vzorci: buňky s textem, čísly (desetinná čárka) a vzorci
+  `=`, funkce SUMA, PRŮMĚR, MIN, MAX, POČET (i anglicky), odkazy a rozsahy,
+  chyby `#DĚLENÍ_0`, `#CYKLUS`, `#NÁZEV`. Řádky a sloupce přes záhlaví
+  (vložit, smazat), vložení tabulky ze schránky (Excel, Google Tabulky, CSV).
+  Odkazy ve vzorcích se při vložení či smazání řádku zatím neposouvají.
+
+## Sešit jako volná stránka (20. 12.)
+
+Na přání majitele je sešit místo bloků pod sebou jedna dlouhá stránka
+s pevnou šířkou 1000 jednotek (na obrazovce se zvětší na šířku okna).
+
+- Pero, zvýrazňovač, tvary a guma fungují kdekoli na stránce, i přes text.
+- Tahy se samy seskupují do „zápisů“: tah napsaný do 3 minut blízko
+  předchozího patří k němu. Zápis je jeden blok kresby (`page: true`)
+  s časem vzniku, takže chronologický přehled a hledání fungují dál.
+- Přepis rukopisu každého zápisu je v okraji vpravo od červené čáry,
+  ve výšce zápisu. Klepnutím jde opravit, ikonou v liště skrýt.
+- Strojový text: nástroj T a klepnutí kamkoli, nebo tlačítko Psát (pod
+  poslední zápis). Tabulka se vloží pod poslední zápis. S nástrojem T mají
+  text a tabulky úchyt pro přesun a koš.
+- Starší sešity (bloky pod sebou) se při otevření jednou rozmístí na stránku.
+- Papír platí pro celou stránku sešitu.
+
+## Obrázky a gesta (20. 12.)
+
+- Tlačítko Obrázek: Vyfotit (foťák telefonu/tabletu) nebo Vybrat z galerie.
+  Fotka se uloží do zařízení (`obrazky/`, na webu do prohlížeče), v bloku
+  je jen odkaz `local:`/`web:`. Do cloudu půjdou až s Firebase Storage.
+- Dva prsty na obrázku: zvětšení/zmenšení, po puštění se uloží velikost.
+- Nástroj Výběr: obtáhnout nakreslené věci, tažením posunout, rohem nebo
+  dvěma prsty zvětšit, tlačítkem koše smazat.
+- Dva prsty jinde na stránce: přiblížení 0,5–4×.
+- Telefon: stránka se nezmenší pod 55 %, do strany se posouvá.
+  Počítač: stránka max. v původní velikosti, uprostřed okna.
+- Omezení: kresba přes fotku se s fotkou nepřesouvá.
+
+## Další krok
+
+1. **Majitel:** nainstalovat APK na tablet, projít Test pera s predikcí
+   i bez ní a poslat zkopírovaný výsledek. Totéž v Chromu na počítači
+   s tabletem (tlak pera ve webové verzi).
+2. Podle výsledku: buď pokračovat s kreslením ve Flutteru, nebo připravit
+   záložní cestu (architektura kap. 7.5).
+3. Založit projekt Firebase (majitel), pak přihlášení Googlem a Firestore
+   jako druhou implementaci `NotebookRepository` a `BlockRepository`.
+4. Výběr textového editoru (`flutter_quill` vs `appflowy_editor`).
+
+## Poznámky
+
+- Tahy v bloku kresby se ukládají v logických pixelech. Před synchronizací
+  mezi telefonem a tabletem je potřeba rozhodnout o měřítku (pevná šířka
+  stránky, nebo poměr k šířce bloku).
+- Bez tajemství `ANDROID_KEYSTORE_BASE64` a `ANDROID_KEYSTORE_PASSWORD`
+  se APK podepisuje debug klíčem uloženým v cache Actions. Klíč se drží,
+  dokud se cache používá; když vyprší (7 dní bez sestavení), je potřeba
+  starou verzi odinstalovat. Pro Google Play bude vlastní klíč v tajemstvích.
+- iOS a iPadOS: složka `app/ios` je připravená. Sestavení vyžaduje Mac
+  s Xcode (nebo macOS runner v Actions) a účet Apple Developer.
