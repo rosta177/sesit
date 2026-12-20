@@ -5,12 +5,24 @@ import 'package:core/core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 
+import '../page/page_layout.dart' show inkBounds;
+
 /// Stav kreslicí plochy: hotové tahy, rozpracovaný tah a predikce.
 ///
 /// Hotové tahy a živý tah mají samostatné notifikace, aby se při kreslení
 /// překreslovala jen vrstva s aktuálním tahem (architektura kap. 7.2).
 /// Nástroj kreslicí plochy.
-enum DrawTool { pen, highlighter, line, arrow, rect, circle, eraser, text }
+enum DrawTool {
+  pen,
+  highlighter,
+  line,
+  arrow,
+  rect,
+  circle,
+  eraser,
+  select,
+  text,
+}
 
 class InkController {
   InkController({List<InkStroke>? strokes, List<InkShape>? shapes})
@@ -64,6 +76,122 @@ class InkController {
   /// Odebrané tahy a tvary (guma, zpět, vymazání).
   void Function(List<Object> items)? onRemoved;
 
+  /// Posunuté nebo zvětšené tahy a tvary (výběr).
+  void Function(Set<Object> items)? onModified;
+
+  /// Vybrané tahy a tvary (nástroj Výběr).
+  final Set<Object> selected = {};
+
+  /// Rozpracovaný obdélník výběru.
+  ui.Rect? selectionDraft;
+  ui.Offset? _bandStart;
+  ui.Offset? _dragLast;
+  ui.Offset? _scaleAnchor;
+  double _scaleLastDist = 0;
+
+  /// Ohraničení výběru.
+  ui.Rect? get selectionBounds => selected.isEmpty
+      ? null
+      : inkBounds(
+          selected.whereType<InkStroke>().toList(),
+          selected.whereType<InkShape>().toList(),
+        );
+
+  void clearSelection() {
+    if (selected.isEmpty) return;
+    selected.clear();
+    live.notify();
+  }
+
+  /// Zvětší výběr kolem [center] (gesto dvěma prsty).
+  void scaleSelection(double factor, ui.Offset center) {
+    if (selected.isEmpty) return;
+    transformInk(selected, cx: center.dx, cy: center.dy, scale: factor);
+    _invalidate();
+    live.notify();
+  }
+
+  /// Dokončení změny výběru: uložení.
+  void commitSelection() {
+    if (selected.isNotEmpty) onModified?.call(Set.of(selected));
+  }
+
+  void deleteSelection() {
+    if (selected.isEmpty) return;
+    final removed = selected.toList();
+    selected.clear();
+    final set = removed.toSet();
+    strokes.removeWhere(set.contains);
+    shapes.removeWhere(set.contains);
+    _history.removeWhere(set.contains);
+    selected.removeWhere(set.contains);
+    _invalidate();
+    onRemoved?.call(removed);
+    onChanged?.call();
+    live.notify();
+  }
+
+  void _selectDown(ui.Offset p) {
+    final b = selectionBounds;
+    if (b != null && b.inflate(12).contains(p)) {
+      // Roh pro změnu velikosti; u malého výběru menší, aby šel i posunout.
+      final corner = (b.size.shortestSide * 0.4).clamp(12.0, 36.0);
+      if ((p - b.bottomRight).distance < corner) {
+        _scaleAnchor = b.topLeft;
+        _scaleLastDist = (b.bottomRight - b.topLeft).distance;
+      } else {
+        _dragLast = p;
+      }
+      return;
+    }
+    selected.clear();
+    _bandStart = p;
+    selectionDraft = ui.Rect.fromPoints(p, p);
+    live.notify();
+  }
+
+  void _selectMove(ui.Offset p) {
+    if (_dragLast != null) {
+      final d = p - _dragLast!;
+      _dragLast = p;
+      transformInk(selected, dx: d.dx, dy: d.dy);
+      _invalidate();
+      live.notify();
+    } else if (_scaleAnchor != null) {
+      final dist = (p - _scaleAnchor!).distance;
+      if (_scaleLastDist > 1 && dist > 4) {
+        scaleSelection(dist / _scaleLastDist, _scaleAnchor!);
+        _scaleLastDist = dist;
+      }
+    } else if (_bandStart != null) {
+      selectionDraft = ui.Rect.fromPoints(_bandStart!, p);
+      live.notify();
+    }
+  }
+
+  void _selectUp() {
+    if (_dragLast != null || _scaleAnchor != null) {
+      _dragLast = null;
+      _scaleAnchor = null;
+      commitSelection();
+      return;
+    }
+    final r = selectionDraft;
+    _bandStart = null;
+    selectionDraft = null;
+    if (r != null && r.width > 4 && r.height > 4) {
+      for (final s in strokes) {
+        final b = inkBounds([s], const []);
+        if (b != null && r.contains(b.center)) selected.add(s);
+      }
+      for (final s in shapes) {
+        final b = inkBounds(const [], [s]);
+        if (b != null && r.contains(b.center)) selected.add(s);
+      }
+    }
+    live.notify();
+  }
+
   /// Barva zvýrazňovače se kreslí průhledně.
   static const highlighterAlpha = 0x66;
 
@@ -113,6 +241,10 @@ class InkController {
       return;
     }
     _activePointer = e.pointer;
+    if (tool == DrawTool.select && e.kind != PointerDeviceKind.invertedStylus) {
+      _selectDown(e.localPosition);
+      return;
+    }
     if (e.kind == PointerDeviceKind.invertedStylus || tool == DrawTool.eraser) {
       _erase(e.localPosition);
       return;
@@ -150,6 +282,10 @@ class InkController {
 
   void pointerMove(PointerMoveEvent e) {
     if (e.pointer != _activePointer) return;
+    if (tool == DrawTool.select && e.kind != PointerDeviceKind.invertedStylus) {
+      _selectMove(e.localPosition);
+      return;
+    }
     if (e.kind == PointerDeviceKind.invertedStylus || tool == DrawTool.eraser) {
       _erase(e.localPosition);
       return;
@@ -175,6 +311,10 @@ class InkController {
   void pointerUp(PointerEvent e) {
     if (e.pointer != _activePointer) return;
     _activePointer = null;
+    if (tool == DrawTool.select) {
+      _selectUp();
+      return;
+    }
     final shape = currentShape;
     currentShape = null;
     if (shape != null) {

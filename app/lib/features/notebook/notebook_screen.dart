@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:ui' show instantiateImageCodec;
 
 import 'package:core/core.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../blocks/photo_block.dart';
 import '../../blocks/table_block.dart';
 import '../../blocks/text_block.dart';
 import '../../data/providers.dart';
@@ -70,6 +73,21 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
   String? _highlightId;
   double _scale = 1;
 
+  /// Přiblížení stránky gestem dvěma prsty (1 = výchozí).
+  double _zoom = 1;
+  final _hScroll = ScrollController();
+  double _padX = 0;
+
+  // Gesto dvěma prsty: zvětšení obrázku, výběru, nebo celé stránky.
+  final Map<int, Offset> _touches = {};
+  _PinchTarget? _pinch;
+  double _pinchStartDist = 0;
+  double _pinchLastDist = 0;
+  double _pinchStartZoom = 1;
+  Offset _pinchPagePoint = Offset.zero;
+  String? _pinchImageId;
+  double _pinchImageScale = 1;
+
   @override
   void initState() {
     super.initState();
@@ -80,7 +98,17 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
       ..width = tool.width
       ..tool = tool.tool
       ..onAdded = _onInkAdded
-      ..onRemoved = _onInkRemoved;
+      ..onRemoved = _onInkRemoved
+      ..onModified = _onInkModified;
+  }
+
+  void _onInkModified(Set<Object> items) {
+    final owners = {for (final it in items) ?_clusters.ownerOf(it)};
+    for (final c in owners) {
+      _saveTimers[c]?.cancel();
+      _saveCluster(c);
+    }
+    setState(() {});
   }
 
   @override
@@ -96,6 +124,7 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
       t.cancel();
     }
     _scroll.dispose();
+    _hScroll.dispose();
     _ink.dispose();
     super.dispose();
   }
@@ -140,10 +169,17 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
         return c.bounds?.bottom ?? 0;
       case BlockType.table:
         final rows = (b.data['rows'] as num?)?.toInt() ?? 3;
-        return (b.data['y'] as num).toDouble() + (rows + 1) * 40 + 60;
+        return (b.data['y'] as num).toDouble() +
+            (rows + 1) * 40 * PageLayout.tableScale +
+            60;
+      case BlockType.photo:
+        return (b.data['y'] as num).toDouble() +
+            ((b.data['h'] as num?)?.toDouble() ?? 300);
       default:
         final lines = '\n'.allMatches(b.text).length + 1 + b.text.length ~/ 70;
-        return (b.data['y'] as num).toDouble() + lines * 28 + 16;
+        return (b.data['y'] as num).toDouble() +
+            lines * PageLayout.textSize * 1.5 +
+            16;
     }
   }
 
@@ -455,8 +491,15 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
     final textMode = tool.tool == DrawTool.text;
     return LayoutBuilder(
       builder: (context, box) {
-        final viewW = box.maxWidth.clamp(0.0, 1100.0);
-        _scale = viewW / PageLayout.width;
+        // Výchozí měřítko: stránka na šířku okna, na počítači nejvýš 1:1,
+        // na telefonu nejméně 0,55, aby bylo písmo čitelné (stránka se
+        // pak posouvá i do strany). Gestem dvěma prsty jde přiblížit.
+        final base = (box.maxWidth / PageLayout.width).clamp(0.55, 1.0);
+        _scale = base * _zoom;
+        final pageScreenW = PageLayout.width * _scale;
+        _padX = pageScreenW < box.maxWidth
+            ? (box.maxWidth - pageScreenW) / 2
+            : 0;
         final pageH = [
           _contentBottom(blocks) + PageLayout.freeSpaceBelow,
           box.maxHeight / _scale,
@@ -474,14 +517,23 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
                   PageLayout.defaultTextWidth,
               child: TextBlockView(
                 block: b,
+                fontSize: PageLayout.textSize,
                 autofocus: b.id == _focusTextId,
                 onChanged: (d) => repo.updateBlockData(b.id, d),
                 onEmptyBlur: () => repo.deleteBlock(b.id),
               ),
             ),
-            BlockType.table => TableBlockView(
+            BlockType.table => Transform.scale(
+              scale: PageLayout.tableScale,
+              alignment: Alignment.topLeft,
+              child: TableBlockView(
+                block: b,
+                onChanged: (d) => repo.updateBlockData(b.id, d),
+              ),
+            ),
+            BlockType.photo => PhotoBlockView(
               block: b,
-              onChanged: (d) => repo.updateBlockData(b.id, d),
+              scale: b.id == _pinchImageId ? _pinchImageScale : 1,
             ),
             _ => Text('Blok typu ${b.type.name}'),
           };
@@ -526,7 +578,7 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
                       child: Text(
                         c.recognized,
                         style: const TextStyle(
-                          fontSize: 15,
+                          fontSize: PageLayout.transcriptSize,
                           height: 1.3,
                           color: Color(0xFF2E7D32),
                         ),
@@ -574,27 +626,46 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
           ),
         );
 
-        return ScrollConfiguration(
-          // Pero stránku neroluje, píše. Roluje prst, kolečko a touchpad.
-          behavior: ScrollConfiguration.of(context).copyWith(
-            dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.trackpad},
-          ),
-          child: SingleChildScrollView(
-            controller: _scroll,
-            child: Center(
-              child: SizedBox(
-                width: viewW,
-                height: pageH * _scale,
-                child: Transform.scale(
-                  scale: _scale,
-                  alignment: Alignment.topLeft,
-                  child: OverflowBox(
-                    alignment: Alignment.topLeft,
-                    minWidth: PageLayout.width,
-                    maxWidth: PageLayout.width,
-                    minHeight: pageH,
-                    maxHeight: pageH,
-                    child: page,
+        final scrollPhysics = _pinch != null
+            ? const NeverScrollableScrollPhysics()
+            : null;
+        return Listener(
+          onPointerDown: (e) => _touchDown(e, blocks),
+          onPointerMove: (e) => _touchMove(e, blocks),
+          onPointerUp: (e) => _touchUp(e, blocks),
+          onPointerCancel: (e) => _touchUp(e, blocks),
+          child: ScrollConfiguration(
+            // Pero stránku neroluje, píše. Roluje prst, kolečko a touchpad.
+            behavior: ScrollConfiguration.of(context).copyWith(
+              dragDevices: {
+                PointerDeviceKind.touch,
+                PointerDeviceKind.trackpad,
+              },
+            ),
+            child: SingleChildScrollView(
+              controller: _scroll,
+              physics: scrollPhysics,
+              child: SingleChildScrollView(
+                controller: _hScroll,
+                physics: scrollPhysics,
+                scrollDirection: Axis.horizontal,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: _padX),
+                  child: SizedBox(
+                    width: pageScreenW,
+                    height: pageH * _scale,
+                    child: Transform.scale(
+                      scale: _scale,
+                      alignment: Alignment.topLeft,
+                      child: OverflowBox(
+                        alignment: Alignment.topLeft,
+                        minWidth: PageLayout.width,
+                        maxWidth: PageLayout.width,
+                        minHeight: pageH,
+                        maxHeight: pageH,
+                        child: page,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -603,6 +674,190 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
         );
       },
     );
+  }
+
+  // ------------------------------------------------------ gesta dvěma prsty
+
+  /// Bod stránky pod bodem [local] v okně.
+  Offset _toPage(Offset local) => Offset(
+    ((_hScroll.hasClients ? _hScroll.offset : 0) + local.dx - _padX) / _scale,
+    ((_scroll.hasClients ? _scroll.offset : 0) + local.dy) / _scale,
+  );
+
+  (Offset, double) _midAndDist() {
+    final ps = _touches.values.take(2).toList();
+    return ((ps[0] + ps[1]) / 2, (ps[0] - ps[1]).distance);
+  }
+
+  void _touchDown(PointerDownEvent e, List<Block> blocks) {
+    if (e.kind != PointerDeviceKind.touch) return;
+    _touches[e.pointer] = e.localPosition;
+    if (_touches.length != 2) return;
+    final (mid, dist) = _midAndDist();
+    final pp = _toPage(mid);
+    _pinchStartDist = _pinchLastDist = dist;
+    _pinchPagePoint = pp;
+    _pinchStartZoom = _zoom;
+    final image = blocks.where((b) {
+      if (b.type != BlockType.photo) return false;
+      final r = Rect.fromLTWH(
+        (b.data['x'] as num).toDouble(),
+        (b.data['y'] as num).toDouble(),
+        (b.data['w'] as num?)?.toDouble() ?? 400,
+        (b.data['h'] as num?)?.toDouble() ?? 300,
+      );
+      return r.inflate(20).contains(pp);
+    }).lastOrNull;
+    final sel = _ink.selectionBounds;
+    setState(() {
+      if (image != null) {
+        _pinch = _PinchTarget.image;
+        _pinchImageId = image.id;
+        _pinchImageScale = 1;
+      } else if (sel != null && sel.inflate(40).contains(pp)) {
+        _pinch = _PinchTarget.selection;
+      } else {
+        _pinch = _PinchTarget.page;
+      }
+    });
+  }
+
+  void _touchMove(PointerMoveEvent e, List<Block> blocks) {
+    if (!_touches.containsKey(e.pointer)) return;
+    _touches[e.pointer] = e.localPosition;
+    if (_pinch == null || _touches.length < 2) return;
+    final (mid, dist) = _midAndDist();
+    if (_pinchStartDist < 10) return;
+    switch (_pinch!) {
+      case _PinchTarget.image:
+        setState(
+          () => _pinchImageScale = (dist / _pinchStartDist).clamp(0.1, 10.0),
+        );
+      case _PinchTarget.selection:
+        final b = _ink.selectionBounds;
+        if (b != null && _pinchLastDist > 10) {
+          _ink.scaleSelection(dist / _pinchLastDist, b.center);
+        }
+        _pinchLastDist = dist;
+      case _PinchTarget.page:
+        final z = (_pinchStartZoom * dist / _pinchStartDist).clamp(0.5, 4.0);
+        if ((z - _zoom).abs() < 0.01) return;
+        setState(() => _zoom = z);
+        // Bod stránky pod prsty zůstane na místě.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_scroll.hasClients) {
+            _scroll.jumpTo(
+              (_pinchPagePoint.dy * _scale - mid.dy).clamp(
+                0.0,
+                _scroll.position.maxScrollExtent,
+              ),
+            );
+          }
+          if (_hScroll.hasClients) {
+            _hScroll.jumpTo(
+              (_pinchPagePoint.dx * _scale + _padX - mid.dx).clamp(
+                0.0,
+                _hScroll.position.maxScrollExtent,
+              ),
+            );
+          }
+        });
+    }
+  }
+
+  void _touchUp(PointerEvent e, List<Block> blocks) {
+    _touches.remove(e.pointer);
+    if (_pinch == null || _touches.length >= 2) return;
+    final target = _pinch!;
+    if (target == _PinchTarget.image) {
+      final b = blocks.where((x) => x.id == _pinchImageId).firstOrNull;
+      if (b != null && (_pinchImageScale - 1).abs() > 0.01) {
+        final w = ((b.data['w'] as num?)?.toDouble() ?? 400) * _pinchImageScale;
+        final h = ((b.data['h'] as num?)?.toDouble() ?? 300) * _pinchImageScale;
+        ref.read(blockRepositoryProvider).updateBlockData(b.id, {
+          ...b.data,
+          'w': w.clamp(40.0, PageLayout.width),
+          'h': h.clamp(30.0, 4000.0),
+        });
+      }
+    } else if (target == _PinchTarget.selection) {
+      _ink.commitSelection();
+    }
+    setState(() {
+      _pinch = null;
+      _pinchImageId = null;
+      _pinchImageScale = 1;
+    });
+  }
+
+  // -------------------------------------------------------------- obrázky
+
+  Future<void> _addImage(List<Block> blocks, ImageSource source) async {
+    final picker = ImagePicker();
+    final XFile? file;
+    try {
+      file = await picker.pickImage(
+        source: source,
+        maxWidth: 2000,
+        maxHeight: 2000,
+        imageQuality: 85,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Obrázek nejde načíst: $e')));
+      }
+      return;
+    }
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    final codec = await instantiateImageCodec(bytes);
+    final frame = await codec.getNextFrame();
+    final iw = frame.image.width.toDouble(), ih = frame.image.height.toDouble();
+    frame.image.dispose();
+    final media = await ref.read(mediaStoreProvider).save(bytes);
+    // Výchozí šířka: polovina stránky, výšku dá poměr stran.
+    const w = 480.0;
+    final h = ih <= 0 ? 360.0 : w * ih / iw;
+    final y = _contentBottom(blocks) + 24;
+    await ref
+        .read(blockRepositoryProvider)
+        .createBlock(
+          notebookId: widget.notebookId,
+          type: BlockType.photo,
+          data: {
+            'media': media,
+            'x': PageLayout.contentLeft,
+            'y': y,
+            'w': w,
+            'h': h,
+          },
+        );
+    _scrollToPageY(y);
+  }
+
+  Future<void> _chooseImage(List<Block> blocks) async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Vyfotit'),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Vybrat z galerie nebo souborů'),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source != null) await _addImage(blocks, source);
   }
 
   Widget _toolbar(BuildContext context, List<Block> blocks) {
@@ -680,6 +935,22 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
                       ),
                     ),
                     toolBtn(
+                      DrawTool.select,
+                      Icons.highlight_alt,
+                      'Výběr: obtáhněte nakreslené, pak posuňte, zvětšete '
+                      'za roh nebo dvěma prsty',
+                    ),
+                    ListenableBuilder(
+                      listenable: _ink.live,
+                      builder: (context, _) => _ink.selected.isEmpty
+                          ? const SizedBox.shrink()
+                          : IconButton(
+                              tooltip: 'Smazat výběr',
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: _ink.deleteSelection,
+                            ),
+                    ),
+                    toolBtn(
                       DrawTool.eraser,
                       Icons.cleaning_services_outlined,
                       'Guma',
@@ -700,6 +971,11 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
                       onPressed: () => _addTextBelow(blocks),
                       icon: const Icon(Icons.keyboard_outlined),
                       label: const Text('Psát'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _chooseImage(blocks),
+                      icon: const Icon(Icons.add_photo_alternate_outlined),
+                      label: const Text('Obrázek'),
                     ),
                     TextButton.icon(
                       onPressed: () => _addTable(blocks),
@@ -895,6 +1171,25 @@ class _Live extends CustomPainter {
     if (s != null) paintStroke(canvas, s, c.predicted);
     final shape = c.currentShape;
     if (shape != null) paintShape(canvas, shape);
+    final sel = Paint()
+      ..color = const Color(0xFF1E88E5)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    final draft = c.selectionDraft;
+    if (draft != null) {
+      canvas.drawRect(draft, sel..color = const Color(0x991E88E5));
+    }
+    final b = c.selectionBounds;
+    if (b != null) {
+      final r = b.inflate(8);
+      canvas.drawRect(r, sel..color = const Color(0xFF1E88E5));
+      // Roh pro změnu velikosti perem nebo myší.
+      canvas.drawCircle(
+        r.bottomRight,
+        10,
+        Paint()..color = const Color(0xFF1E88E5),
+      );
+    }
   }
 
   @override
@@ -903,3 +1198,5 @@ class _Live extends CustomPainter {
   @override
   bool shouldRepaint(_Live old) => old.c != c;
 }
+
+enum _PinchTarget { image, selection, page }

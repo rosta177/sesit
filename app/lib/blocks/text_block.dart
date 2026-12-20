@@ -12,6 +12,7 @@ class TextBlockView extends StatefulWidget {
     required this.onChanged,
     this.autofocus = false,
     this.onEmptyBlur,
+    this.fontSize,
   });
 
   final Block block;
@@ -20,6 +21,9 @@ class TextBlockView extends StatefulWidget {
 
   /// Volá se, když pole ztratí fokus a je prázdné (smaže se).
   final VoidCallback? onEmptyBlur;
+
+  /// Velikost písma, `null` = podle motivu.
+  final double? fontSize;
 
   @override
   State<TextBlockView> createState() => _TextBlockViewState();
@@ -79,7 +83,8 @@ class _TextBlockViewState extends State<TextBlockView> {
         _save();
         if (_controller.text.trim().isEmpty) widget.onEmptyBlur?.call();
       },
-      style: Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.45),
+      style: Theme.of(context).textTheme.bodyLarge
+          ?.copyWith(height: 1.45, fontSize: widget.fontSize),
       decoration: const InputDecoration(
         border: InputBorder.none,
         hintText: 'Pište nebo diktujte…',

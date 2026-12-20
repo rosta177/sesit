@@ -5,10 +5,12 @@ library;
 
 import 'dart:math' as math;
 
+import 'ink.dart';
+
 enum ShapeKind { line, arrow, rect, circle }
 
 class InkShape {
-  const InkShape({
+  InkShape({
     required this.kind,
     required this.x1,
     required this.y1,
@@ -21,8 +23,9 @@ class InkShape {
   final ShapeKind kind;
 
   /// Úsečka a šipka: začátek a konec. Obdélník: protilehlé rohy.
-  /// Kružnice: střed a bod na obvodu.
-  final double x1, y1, x2, y2;
+  /// Kružnice: střed a bod na obvodu. Měnitelné kvůli posunu a změně
+  /// velikosti výběru.
+  double x1, y1, x2, y2;
   final int color;
   final double width;
 
@@ -118,4 +121,34 @@ double snapToGrid(double v, double step) => (v / step).round() * step;
   final step = degrees * math.pi / 180;
   final a = (math.atan2(dy, dx) / step).round() * step;
   return (x: x1 + len * math.cos(a), y: y1 + len * math.sin(a));
+}
+
+/// Posune a zvětší tahy a tvary kolem bodu ([cx], [cy]) faktorem [scale]
+/// a pak posune o ([dx], [dy]). Mění je na místě.
+void transformInk(
+  Iterable<Object> items, {
+  double cx = 0,
+  double cy = 0,
+  double scale = 1,
+  double dx = 0,
+  double dy = 0,
+}) {
+  double tx(double x) => cx + (x - cx) * scale + dx;
+  double ty(double y) => cy + (y - cy) * scale + dy;
+  for (final it in items) {
+    if (it is InkShape) {
+      it
+        ..x1 = tx(it.x1)
+        ..y1 = ty(it.y1)
+        ..x2 = tx(it.x2)
+        ..y2 = ty(it.y2);
+    } else if (it is InkStroke) {
+      final pts = [
+        for (final p in it.points) InkPoint(tx(p.x), ty(p.y), p.pressure, p.t),
+      ];
+      it.points
+        ..clear()
+        ..addAll(pts);
+    }
+  }
 }

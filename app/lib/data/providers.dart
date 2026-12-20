@@ -1,9 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:core/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../ink/handwriting.dart';
 import '../ink/ink_controller.dart';
 import 'local_store.dart';
+import 'media_store.dart';
 import 'repositories.dart';
 
 /// Úložiště se nastaví v `main()` přes `overrideWithValue`.
@@ -75,4 +78,11 @@ class InkToolNotifier extends Notifier<InkTool> {
 
 final allBlocksProvider = StreamProvider<List<Block>>(
   (ref) => ref.watch(blockRepositoryProvider).watchAllBlocks(),
+);
+
+final mediaStoreProvider = Provider<MediaStore>((ref) => MediaStore());
+
+/// Načtený obrázek podle odkazu `media` v bloku.
+final mediaBytesProvider = FutureProvider.family<Uint8List?, String>(
+  (ref, media) => ref.watch(mediaStoreProvider).load(media),
 );

@@ -64,4 +64,22 @@ void main() {
     await _drag(tester, const Offset(250, 195), const Offset(252, 205));
     expect(ink.shapes, isEmpty);
   });
+
+  testWidgets('výběr obtáhne tahy, posune je a smaže', (tester) async {
+    final ink = await _pump(tester);
+    await _drag(tester, const Offset(100, 100), const Offset(150, 120));
+    await _drag(tester, const Offset(400, 400), const Offset(450, 420));
+    ink.tool = DrawTool.select;
+    await _drag(tester, const Offset(80, 80), const Offset(200, 200));
+    expect(ink.selected, hasLength(1));
+    final before = ink.selectionBounds!;
+    await _drag(tester, const Offset(105, 105), const Offset(205, 155));
+    final after = ink.selectionBounds!;
+    expect(after.left - before.left, closeTo(100, 0.5));
+    expect(after.top - before.top, closeTo(50, 0.5));
+    ink.scaleSelection(2, after.topLeft);
+    expect(ink.selectionBounds!.width, closeTo(after.width * 2, 0.5));
+    ink.deleteSelection();
+    expect(ink.strokes, hasLength(1));
+  });
 }

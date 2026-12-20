@@ -70,6 +70,19 @@ s pevnou šířkou 1000 jednotek (na obrazovce se zvětší na šířku okna).
 - Starší sešity (bloky pod sebou) se při otevření jednou rozmístí na stránku.
 - Papír platí pro celou stránku sešitu.
 
+## Obrázky a gesta (20. 12.)
+
+- Tlačítko Obrázek: Vyfotit (foťák telefonu/tabletu) nebo Vybrat z galerie.
+  Fotka se uloží do zařízení (`obrazky/`, na webu do prohlížeče), v bloku
+  je jen odkaz `local:`/`web:`. Do cloudu půjdou až s Firebase Storage.
+- Dva prsty na obrázku: zvětšení/zmenšení, po puštění se uloží velikost.
+- Nástroj Výběr: obtáhnout nakreslené věci, tažením posunout, rohem nebo
+  dvěma prsty zvětšit, tlačítkem koše smazat.
+- Dva prsty jinde na stránce: přiblížení 0,5–4×.
+- Telefon: stránka se nezmenší pod 55 %, do strany se posouvá.
+  Počítač: stránka max. v původní velikosti, uprostřed okna.
+- Omezení: kresba přes fotku se s fotkou nepřesouvá.
+
 ## Další krok
 
 1. **Majitel:** nainstalovat APK na tablet, projít Test pera s predikcí

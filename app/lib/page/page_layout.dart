@@ -16,6 +16,13 @@ abstract final class PageLayout {
   /// Volné místo pod posledním zápisem, aby bylo kam psát dál.
   static const double freeSpaceBelow = 900;
   static const double gridStep = 20;
+
+  /// Velikost strojového písma a přepisu v jednotkách stránky.
+  static const double textSize = 22;
+  static const double transcriptSize = 18;
+
+  /// Tabulka se ve stránce zvětší, aby byla čitelná jako text.
+  static const double tableScale = 1.4;
 }
 
 /// Je blok položený ve volné stránce? Starší bloky z doby, kdy byl sešit
@@ -63,11 +70,11 @@ Map<String, Map<String, Object?>> layoutLegacyBlocks(
           'y': y,
           'w': PageLayout.defaultTextWidth,
         };
-        y += lines * 28 + 32;
+        y += lines * PageLayout.textSize * 1.5 + 32;
       case BlockType.table:
         final rows = (b.data['rows'] as num?)?.toInt() ?? 3;
         out[b.id] = {...b.data, 'x': PageLayout.contentLeft, 'y': y};
-        y += (rows + 1) * 40 + 80;
+        y += (rows + 1) * 40 * PageLayout.tableScale + 80;
       case BlockType.drawing:
         final height = (b.data['height'] as num?)?.toDouble() ?? 320;
         final dx = PageLayout.contentLeft, dy = y;

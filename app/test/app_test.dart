@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zapisnik/app.dart';
+import 'package:zapisnik/blocks/photo_block.dart';
 import 'package:zapisnik/data/local_store.dart';
 import 'package:zapisnik/data/providers.dart';
 import 'package:zapisnik/ink/ink_canvas.dart';
@@ -81,6 +82,59 @@ void main() {
     ]..sort();
     expect(counts, [1, 2]);
     expect(drawings.every((d) => d.data['page'] == true), isTrue);
+  });
+
+  testWidgets('obrázek se zvětší dvěma prsty', (tester) async {
+    tester.view.physicalSize = const Size(1000, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = LocalStore.inMemory();
+    final nb = await store.createNotebook(title: 'C', color: 0);
+    final img = await store.createBlock(
+      notebookId: nb.id,
+      type: BlockType.photo,
+      data: const {
+        'media': 'web:x',
+        'x': 100.0,
+        'y': 100.0,
+        'w': 400.0,
+        'h': 300.0,
+      },
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [localStoreProvider.overrideWithValue(store)],
+        child: const ZapisnikApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('C'));
+    await tester.pumpAndSettle();
+    final center = tester.getCenter(find.byType(PhotoBlockView));
+    final a = await tester.createGesture(
+      kind: PointerDeviceKind.touch,
+      pointer: 1,
+    );
+    final b = await tester.createGesture(
+      kind: PointerDeviceKind.touch,
+      pointer: 2,
+    );
+    await a.down(center - const Offset(40, 0));
+    await b.down(center + const Offset(40, 0));
+    await tester.pump();
+    for (var i = 1; i <= 5; i++) {
+      await a.moveTo(center - Offset(40.0 + i * 8, 0));
+      await b.moveTo(center + Offset(40.0 + i * 8, 0));
+      await tester.pump();
+    }
+    await a.up();
+    await b.up();
+    await tester.pumpAndSettle();
+    final data = (await store.watchBlocks(nb.id).first)
+        .firstWhere((x) => x.id == img.id)
+        .data;
+    expect((data['w'] as num), closeTo(400 * 2, 1));
+    expect((data['h'] as num), closeTo(300 * 2, 1));
   });
 
   testWidgets('starší bloky pod sebou se rozmístí na stránku', (tester) async {
