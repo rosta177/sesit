@@ -53,6 +53,23 @@ Kreslení i diktování fungují. Doplněno podle zpětné vazby:
   (vložit, smazat), vložení tabulky ze schránky (Excel, Google Tabulky, CSV).
   Odkazy ve vzorcích se při vložení či smazání řádku zatím neposouvají.
 
+## Sešit jako volná stránka (20. 12.)
+
+Na přání majitele je sešit místo bloků pod sebou jedna dlouhá stránka
+s pevnou šířkou 1000 jednotek (na obrazovce se zvětší na šířku okna).
+
+- Pero, zvýrazňovač, tvary a guma fungují kdekoli na stránce, i přes text.
+- Tahy se samy seskupují do „zápisů“: tah napsaný do 3 minut blízko
+  předchozího patří k němu. Zápis je jeden blok kresby (`page: true`)
+  s časem vzniku, takže chronologický přehled a hledání fungují dál.
+- Přepis rukopisu každého zápisu je v okraji vpravo od červené čáry,
+  ve výšce zápisu. Klepnutím jde opravit, ikonou v liště skrýt.
+- Strojový text: nástroj T a klepnutí kamkoli, nebo tlačítko Psát (pod
+  poslední zápis). Tabulka se vloží pod poslední zápis. S nástrojem T mají
+  text a tabulky úchyt pro přesun a koš.
+- Starší sešity (bloky pod sebou) se při otevření jednou rozmístí na stránku.
+- Papír platí pro celou stránku sešitu.
+
 ## Další krok
 
 1. **Majitel:** nainstalovat APK na tablet, projít Test pera s predikcí

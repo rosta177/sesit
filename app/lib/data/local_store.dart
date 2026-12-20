@@ -62,14 +62,16 @@ class LocalStore implements NotebookRepository, BlockRepository {
       notebookId: nb.id,
       type: BlockType.text,
       data: const {
+        'x': 24.0,
+        'y': 30.0,
+        'w': 742.0,
         'text':
-            'Tohle je první sešit. Sešit je jeden dlouhý dokument z bloků '
-            'pod sebou: text, kresba, později fotky, tabulky a PDF.\n\n'
-            'Dole přidáte textový blok nebo kresbu. Bloky jde přetáhnout '
-            'za úchyt vlevo a smazat v nabídce vpravo.',
+            'Tohle je první sešit: jedna dlouhá stránka. Perem pište '
+            'a kreslete kamkoli, přepis rukopisu se objeví v okraji vpravo. '
+            'Tlačítkem Psát nebo nástrojem T přidáte strojový text '
+            '(i diktováním), zvýrazňovačem a perem jde psát i přes něj.',
       },
     );
-    await createBlock(notebookId: nb.id, type: BlockType.drawing);
   }
 
   void _changed() {

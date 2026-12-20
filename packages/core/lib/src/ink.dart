@@ -32,10 +32,15 @@ class InkStroke {
     required this.color,
     required this.width,
     required this.input,
+    this.highlighter = false,
     List<InkPoint>? points,
   }) : points = points ?? [];
 
   final int color;
+
+  /// Zvýrazňovač: průhledný, široký, konstantní tloušťka. Nepřevádí se
+  /// na text.
+  final bool highlighter;
 
   /// Základní tloušťka v logických pixelech (při tlaku 0,5).
   final double width;
@@ -44,7 +49,7 @@ class InkStroke {
 
   /// Tloušťka v bodě podle tlaku. Bez tlaku (myš, prst) je konstantní.
   double widthAt(double pressure) {
-    if (input != InkInput.stylus) return width;
+    if (input != InkInput.stylus || highlighter) return width;
     final p = pressure.clamp(0.0, 1.0);
     return width * (0.35 + 1.3 * p);
   }
@@ -53,6 +58,7 @@ class InkStroke {
     'color': color,
     'width': width,
     'input': input.name,
+    if (highlighter) 'hl': true,
     'points': [for (final p in points) ...p.toList()],
   };
 
@@ -69,6 +75,7 @@ class InkStroke {
         (e) => e.name == j['input'],
         orElse: () => InkInput.unknown,
       ),
+      highlighter: (j['hl'] as bool?) ?? false,
       points: pts,
     );
   }

@@ -10,7 +10,7 @@ import 'package:flutter/gestures.dart';
 /// Hotové tahy a živý tah mají samostatné notifikace, aby se při kreslení
 /// překreslovala jen vrstva s aktuálním tahem (architektura kap. 7.2).
 /// Nástroj kreslicí plochy.
-enum DrawTool { pen, line, arrow, rect, circle, eraser }
+enum DrawTool { pen, highlighter, line, arrow, rect, circle, eraser, text }
 
 class InkController {
   InkController({List<InkStroke>? strokes, List<InkShape>? shapes})
@@ -57,6 +57,15 @@ class InkController {
 
   /// Volá se po dokončení tahu nebo smazání, pro ukládání.
   VoidCallback? onChanged;
+
+  /// Přidaný tah nebo tvar ([InkStroke] / [InkShape]).
+  void Function(Object item)? onAdded;
+
+  /// Odebrané tahy a tvary (guma, zpět, vymazání).
+  void Function(List<Object> items)? onRemoved;
+
+  /// Barva zvýrazňovače se kreslí průhledně.
+  static const highlighterAlpha = 0x66;
 
   bool get isEmpty => strokes.isEmpty && shapes.isEmpty && current == null;
 
@@ -108,7 +117,7 @@ class InkController {
       _erase(e.localPosition);
       return;
     }
-    if (tool != DrawTool.pen) {
+    if (tool != DrawTool.pen && tool != DrawTool.highlighter) {
       final p = _snapPoint(e.localPosition);
       currentShape = InkShape(
         kind: switch (tool) {
@@ -128,8 +137,13 @@ class InkController {
       return;
     }
     _strokeStart = e.timeStamp;
-    current = InkStroke(color: color, width: width, input: inputOf(e.kind))
-      ..points.add(_point(e));
+    final hl = tool == DrawTool.highlighter;
+    current = InkStroke(
+      color: hl ? _highlighterColor(color) : color,
+      width: hl ? width * 6 : width,
+      input: inputOf(e.kind),
+      highlighter: hl,
+    )..points.add(_point(e));
     predicted = const [];
     live.notify();
   }
@@ -168,6 +182,7 @@ class InkController {
         shapes.add(shape);
         _history.add(shape);
         _invalidate();
+        onAdded?.call(shape);
         onChanged?.call();
       }
       live.notify();
@@ -180,6 +195,7 @@ class InkController {
       strokes.add(s);
       _history.add(s);
       _invalidate();
+      onAdded?.call(s);
       onChanged?.call();
     }
     live.notify();
@@ -200,6 +216,12 @@ class InkController {
     return ui.Offset(snapToGrid(p.dx, g), snapToGrid(p.dy, g));
   }
 
+  /// Zvýrazňovač je průhledný. K černé a šedé peru patří žlutý.
+  static int _highlighterColor(int c) {
+    final base = (c == 0xFF1A1A1A || c == 0xFF9E9E9E) ? 0xFFFFD600 : c;
+    return (base & 0x00FFFFFF) | (highlighterAlpha << 24);
+  }
+
   InkPoint _point(PointerEvent e) => InkPoint(
     e.localPosition.dx,
     e.localPosition.dy,
@@ -209,27 +231,33 @@ class InkController {
 
   void _erase(ui.Offset p) {
     const r = 12.0;
-    final before = strokes.length + shapes.length;
-    strokes.removeWhere(
-      (s) => s.points.any((q) {
-        final dx = q.x - p.dx, dy = q.y - p.dy;
-        return dx * dx + dy * dy < r * r;
-      }),
-    );
-    shapes.removeWhere((s) => s.distanceTo(p.dx, p.dy) < r);
-    if (strokes.length + shapes.length != before) {
-      _history.removeWhere((o) => !strokes.contains(o) && !shapes.contains(o));
-      _invalidate();
-      onChanged?.call();
-    }
+    final removed = <Object>[
+      ...strokes.where(
+        (s) => s.points.any((q) {
+          final dx = q.x - p.dx, dy = q.y - p.dy;
+          return dx * dx + dy * dy < r * r;
+        }),
+      ),
+      ...shapes.where((s) => s.distanceTo(p.dx, p.dy) < r),
+    ];
+    if (removed.isEmpty) return;
+    final set = removed.toSet();
+    strokes.removeWhere(set.contains);
+    shapes.removeWhere(set.contains);
+    _history.removeWhere(set.contains);
+    _invalidate();
+    onRemoved?.call(removed);
+    onChanged?.call();
   }
 
   void clear() {
+    final removed = <Object>[...strokes, ...shapes];
     strokes.clear();
     shapes.clear();
     _history.clear();
     current = null;
     _invalidate();
+    onRemoved?.call(removed);
     onChanged?.call();
     live.notify();
   }
@@ -240,6 +268,7 @@ class InkController {
     strokes.remove(last);
     shapes.remove(last);
     _invalidate();
+    onRemoved?.call([last]);
     onChanged?.call();
   }
 
@@ -295,6 +324,11 @@ void paintStroke(ui.Canvas canvas, InkStroke s, List<InkPoint> predicted) {
     ..strokeJoin = ui.StrokeJoin.round
     ..style = ui.PaintingStyle.stroke
     ..isAntiAlias = true;
+  if (s.highlighter) {
+    paint
+      ..strokeCap = ui.StrokeCap.square
+      ..strokeWidth = s.width;
+  }
 
   if (pts.length == 1) {
     final p = pts.first;
@@ -306,7 +340,7 @@ void paintStroke(ui.Canvas canvas, InkStroke s, List<InkPoint> predicted) {
     return;
   }
 
-  if (s.input != InkInput.stylus) {
+  if (s.input != InkInput.stylus || s.highlighter) {
     paint.strokeWidth = s.width;
     final path = ui.Path()..moveTo(pts.first.x, pts.first.y);
     for (var i = 1; i < pts.length - 1; i++) {

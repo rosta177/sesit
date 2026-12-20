@@ -1,15 +1,21 @@
+import 'dart:async';
+
 import 'package:core/core.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:material_ui/material_ui.dart';
 
-import '../../blocks/drawing_block.dart';
 import '../../blocks/table_block.dart';
 import '../../blocks/text_block.dart';
 import '../../data/providers.dart';
+import '../../ink/handwriting.dart';
 import '../../ink/ink_controller.dart';
+import '../../ink/paper.dart';
+import '../../page/ink_clusters.dart';
+import '../../page/page_layout.dart';
 import '../notebooks/notebook_dialog.dart';
+import 'pen_tools.dart';
 
 /// Smí v sešitu kreslit prst? Výchozí ne: prst roluje, kreslí pero a myš.
 final fingerDrawsProvider = NotifierProvider<_FingerDraws, bool>(
@@ -22,7 +28,20 @@ class _FingerDraws extends Notifier<bool> {
   void toggle() => state = !state;
 }
 
-/// Sešit: jeden dlouhý dokument z bloků pod sebou.
+/// Zobrazit přepis rukopisu v okraji?
+final showTranscriptProvider = NotifierProvider<_ShowTranscript, bool>(
+  _ShowTranscript.new,
+);
+
+class _ShowTranscript extends Notifier<bool> {
+  @override
+  bool build() => true;
+  void toggle() => state = !state;
+}
+
+/// Sešit jako jedna volná stránka: pero, zvýrazňovač a tvary kamkoli,
+/// textová pole a tabulky položené do stránky. Rukopis zůstává, přepis
+/// se objeví v okraji vedle zápisu.
 class NotebookScreen extends ConsumerStatefulWidget {
   const NotebookScreen({
     super.key,
@@ -31,7 +50,7 @@ class NotebookScreen extends ConsumerStatefulWidget {
   });
   final String notebookId;
 
-  /// Blok, na který se má sešit po otevření posunout (z přehledu, hledání).
+  /// Blok, na který se má stránka po otevření posunout (z přehledu, hledání).
   final String? focusBlockId;
 
   @override
@@ -40,78 +59,295 @@ class NotebookScreen extends ConsumerStatefulWidget {
 
 class _NotebookScreenState extends ConsumerState<NotebookScreen> {
   final _scroll = ScrollController();
-  String? _focusBlockId;
-  final _anchors = <String, GlobalKey>{};
-  String? _highlightId;
+  final _ink = InkController();
+  final _clusters = InkClusters();
+  final Map<InkCluster, Timer> _saveTimers = {};
+  final Map<InkCluster, Timer> _recognizeTimers = {};
+  bool _inkLoaded = false;
+  bool _migrating = false;
   bool _scrolledToTarget = false;
+  String? _focusTextId;
+  String? _highlightId;
+  double _scale = 1;
 
-  /// Posune seznam na blok. Seznam je líný, takže blok mimo obrazovku
-  /// ještě nemusí existovat: nejdřív se skočí na odhadnutou polohu.
-  void _scrollToBlock(String id, int index, int count, [int attempt = 0]) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
-      final ctx = _anchors[id]?.currentContext;
-      if (ctx != null) {
-        Scrollable.ensureVisible(
-          ctx,
-          alignment: 0.1,
-          duration: const Duration(milliseconds: 300),
-        );
-        setState(() => _highlightId = id);
-        Future.delayed(const Duration(seconds: 2), () {
-          if (mounted) setState(() => _highlightId = null);
-        });
-        return;
-      }
-      if (attempt > 5) return;
-      final max = _scroll.position.maxScrollExtent;
-      _scroll.jumpTo(count <= 1 ? 0 : max * index / (count - 1));
-      _scrollToBlock(id, index, count, attempt + 1);
-    });
+  @override
+  void initState() {
+    super.initState();
+    final tool = ref.read(inkToolProvider);
+    _ink
+      ..fingerDraws = false
+      ..color = tool.color
+      ..width = tool.width
+      ..tool = tool.tool
+      ..onAdded = _onInkAdded
+      ..onRemoved = _onInkRemoved;
   }
 
   @override
   void dispose() {
+    for (final t in _saveTimers.values) {
+      t.cancel();
+    }
+    // Rozepsané zápisy se uloží hned.
+    for (final c in _saveTimers.keys.toList()) {
+      _saveCluster(c);
+    }
+    for (final t in _recognizeTimers.values) {
+      t.cancel();
+    }
     _scroll.dispose();
+    _ink.dispose();
     super.dispose();
   }
 
-  Future<void> _add(BlockType type, {String? after, String? before}) async {
-    final paper = ref.read(notebookProvider(widget.notebookId))?.paper;
+  // --------------------------------------------------------------- data
+
+  /// Načte tahy ze všech zápisů stránky jednou při otevření. Další změny
+  /// vznikají tady, takže se kreslicí vrstva při každém uložení neobnovuje.
+  void _loadInk(List<Block> blocks) {
+    if (_inkLoaded) return;
+    _inkLoaded = true;
+    for (final b in blocks) {
+      if (b.type != BlockType.drawing || !isPlaced(b)) continue;
+      final c = InkCluster.fromBlock(b);
+      _clusters.addCluster(c);
+      _ink.strokes.addAll(c.strokes);
+      _ink.shapes.addAll(c.shapes);
+    }
+    _ink.committed.notify();
+  }
+
+  /// Starší bloky (seznam pod sebou) se jednou rozmístí na stránku.
+  Future<void> _migrate(List<Block> blocks) async {
+    if (_migrating) return;
+    _migrating = true;
+    var startY = 40.0;
+    for (final b in blocks.where(isPlaced)) {
+      startY = [startY, _bottomOf(b) + 40].reduce((a, c) => a > c ? a : c);
+    }
+    final updates = layoutLegacyBlocks(blocks, startY: startY);
+    final repo = ref.read(blockRepositoryProvider);
+    for (final e in updates.entries) {
+      await repo.updateBlockData(e.key, e.value);
+    }
+    _migrating = false;
+  }
+
+  double _bottomOf(Block b) {
+    switch (b.type) {
+      case BlockType.drawing:
+        final c = InkCluster.fromBlock(b);
+        return c.bounds?.bottom ?? 0;
+      case BlockType.table:
+        final rows = (b.data['rows'] as num?)?.toInt() ?? 3;
+        return (b.data['y'] as num).toDouble() + (rows + 1) * 40 + 60;
+      default:
+        final lines = '\n'.allMatches(b.text).length + 1 + b.text.length ~/ 70;
+        return (b.data['y'] as num).toDouble() + lines * 28 + 16;
+    }
+  }
+
+  double _topOf(Block b) => switch (b.type) {
+    BlockType.drawing => InkCluster.fromBlock(b).bounds?.top ?? 0,
+    _ => (b.data['y'] as num?)?.toDouble() ?? 0,
+  };
+
+  void _onInkAdded(Object item) {
+    final r = _clusters.add(item);
+    if (r.isNew) {
+      r.cluster.creating = ref
+          .read(blockRepositoryProvider)
+          .createBlock(
+            notebookId: widget.notebookId,
+            type: BlockType.drawing,
+            data: r.cluster.toData(),
+          )
+          .then((b) => r.cluster.blockId = b.id);
+    }
+    _scheduleSave(r.cluster);
+    setState(() {}); // výška stránky a okraj s přepisem
+  }
+
+  void _onInkRemoved(List<Object> items) {
+    for (final c in _clusters.remove(items)) {
+      _scheduleSave(c);
+    }
+    setState(() {});
+  }
+
+  void _scheduleSave(InkCluster c) {
+    _saveTimers[c]?.cancel();
+    _saveTimers[c] = Timer(const Duration(milliseconds: 500), () {
+      _saveTimers.remove(c);
+      _saveCluster(c);
+    });
+    if (!c.edited && HandwritingRecognizer.isSupported) {
+      _recognizeTimers[c]?.cancel();
+      _recognizeTimers[c] = Timer(
+        const Duration(milliseconds: 1500),
+        () => _recognize(c),
+      );
+    }
+  }
+
+  Future<void> _saveCluster(InkCluster c) async {
+    final id = c.blockId ?? await c.creating;
+    if (id == null) return;
+    final repo = ref.read(blockRepositoryProvider);
+    if (c.isEmpty) {
+      await repo.deleteBlock(id);
+      _clusters.clusters.remove(c);
+    } else {
+      await repo.updateBlockData(id, c.toData());
+    }
+  }
+
+  Future<void> _recognize(InkCluster c) async {
+    _recognizeTimers.remove(c);
+    final writing = c.writing;
+    if (writing.isEmpty) {
+      if (c.recognized.isNotEmpty) {
+        c.recognized = '';
+        _scheduleSave(c);
+      }
+      return;
+    }
+    final strokeCount = c.strokes.length;
+    final text = await ref.read(handwritingProvider).recognize(writing);
+    if (!mounted || text == null || c.edited) return;
+    if (c.strokes.length != strokeCount) return; // mezitím přibyly tahy
+    if (text != c.recognized) {
+      setState(() => c.recognized = text);
+      _saveTimers[c]?.cancel();
+      _saveCluster(c);
+    }
+  }
+
+  Future<void> _editTranscript(InkCluster c) async {
+    final ctl = TextEditingController(text: c.recognized);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Přepis rukopisu'),
+        content: TextField(
+          controller: ctl,
+          autofocus: true,
+          maxLines: null,
+          decoration: const InputDecoration(
+            helperText: 'Opravený přepis se už automaticky nepřepíše.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Zrušit'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctl.text),
+            child: const Text('Uložit'),
+          ),
+        ],
+      ),
+    );
+    ctl.dispose();
+    if (result == null) return;
+    setState(() {
+      c.recognized = result.trim();
+      c.edited = true;
+    });
+    _saveCluster(c);
+  }
+
+  // ------------------------------------------------------------- vkládání
+
+  double _contentBottom(List<Block> blocks) {
+    var bottom = 0.0;
+    for (final b in blocks.where(isPlaced)) {
+      if (b.type == BlockType.drawing) continue;
+      final y = _bottomOf(b);
+      if (y > bottom) bottom = y;
+    }
+    for (final c in _clusters.clusters) {
+      final y = c.bounds?.bottom ?? 0;
+      if (y > bottom) bottom = y;
+    }
+    return bottom;
+  }
+
+  Future<void> _addText(Offset at) async {
     final b = await ref
         .read(blockRepositoryProvider)
         .createBlock(
           notebookId: widget.notebookId,
-          type: type,
-          // Nová kresba dostane papír sešitu a dál si ho drží sama.
-          data: switch (type) {
-            BlockType.drawing when paper != null => {'paper': paper.name},
-            BlockType.table => TableBlockView.emptyData(),
-            _ => const {},
+          type: BlockType.text,
+          data: {
+            'text': '',
+            'x': at.dx,
+            'y': at.dy,
+            'w': (PageLayout.marginX - 16 - at.dx).clamp(
+              200.0,
+              PageLayout.defaultTextWidth,
+            ),
           },
-          after: after,
-          before: before,
         );
-    setState(() => _focusBlockId = b.id);
-    if (after == null && before == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scroll.hasClients) {
-          _scroll.animateTo(
-            _scroll.position.maxScrollExtent,
-            duration: const Duration(milliseconds: 250),
-            curve: Curves.easeOut,
-          );
-        }
-      });
-    }
+    setState(() => _focusTextId = b.id);
   }
+
+  Future<void> _addTextBelow(List<Block> blocks) async {
+    final y = _contentBottom(blocks) + 24;
+    await _addText(Offset(PageLayout.contentLeft, y));
+    _scrollToPageY(y);
+  }
+
+  Future<void> _addTable(List<Block> blocks) async {
+    final y = _contentBottom(blocks) + 32;
+    await ref
+        .read(blockRepositoryProvider)
+        .createBlock(
+          notebookId: widget.notebookId,
+          type: BlockType.table,
+          data: {
+            ...TableBlockView.emptyData(),
+            'x': PageLayout.contentLeft,
+            'y': y,
+          },
+        );
+    _scrollToPageY(y);
+  }
+
+  void _scrollToPageY(double y, {bool animate = true}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      final target = (y * _scale - 120).clamp(
+        0.0,
+        _scroll.position.maxScrollExtent,
+      );
+      if (animate) {
+        _scroll.animateTo(
+          target,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      } else {
+        _scroll.jumpTo(target);
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------- build
 
   @override
   Widget build(BuildContext context) {
     final nb = ref.watch(notebookProvider(widget.notebookId));
     final blocks = ref.watch(blocksProvider(widget.notebookId));
+    final tool = ref.watch(inkToolProvider);
     final fingerDraws = ref.watch(fingerDrawsProvider);
-    final repo = ref.read(blockRepositoryProvider);
+    final showTranscript = ref.watch(showTranscriptProvider);
+    _ink
+      ..color = tool.color
+      ..width = tool.width
+      ..tool = tool.tool;
+    _ink.fingerDraws = fingerDraws;
 
     if (nb == null) {
       return Scaffold(
@@ -119,6 +355,7 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
         body: const Center(child: Text('Sešit nenalezen')),
       );
     }
+    _ink.gridStep = nb.paper == Paper.grid ? PageLayout.gridStep : null;
 
     return Scaffold(
       backgroundColor: nb.background == null
@@ -141,6 +378,13 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: showTranscript ? 'Skrýt přepis' : 'Ukázat přepis',
+            isSelected: showTranscript,
+            icon: const Icon(Icons.subtitles_off_outlined),
+            selectedIcon: const Icon(Icons.subtitles_outlined),
+            onPressed: ref.read(showTranscriptProvider.notifier).toggle,
+          ),
           IconButton(
             tooltip: fingerDraws ? 'Prst kreslí' : 'Prst roluje',
             isSelected: fingerDraws,
@@ -172,188 +416,388 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Chyba: $e')),
         data: (list) {
-          final target = widget.focusBlockId;
-          if (target != null && !_scrolledToTarget) {
-            final idx = list.indexWhere((b) => b.id == target);
-            if (idx >= 0) {
-              _scrolledToTarget = true;
-              _scrollToBlock(target, idx, list.length);
-            }
+          if (list.any((b) => !isPlaced(b))) {
+            _migrate(list);
+            return const Center(child: CircularProgressIndicator());
           }
-          return ScrollConfiguration(
-            // Pero seznam neroluje, aby šlo kreslit; roluje prst a kolečko myši.
-            behavior: ScrollConfiguration.of(context).copyWith(
-              dragDevices: {
-                PointerDeviceKind.touch,
-                PointerDeviceKind.trackpad,
-              },
+          _loadInk(list);
+          _maybeScrollToTarget(list);
+          return _page(context, nb, list, tool, showTranscript);
+        },
+      ),
+      bottomNavigationBar: blocks.value == null
+          ? null
+          : _toolbar(context, blocks.value!),
+    );
+  }
+
+  void _maybeScrollToTarget(List<Block> list) {
+    final target = widget.focusBlockId;
+    if (target == null || _scrolledToTarget) return;
+    final b = list.where((x) => x.id == target).firstOrNull;
+    if (b == null) return;
+    _scrolledToTarget = true;
+    _highlightId = target;
+    _scrollToPageY(_topOf(b), animate: false);
+    Future.delayed(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _highlightId = null);
+    });
+  }
+
+  Widget _page(
+    BuildContext context,
+    Notebook nb,
+    List<Block> blocks,
+    InkTool tool,
+    bool showTranscript,
+  ) {
+    final repo = ref.read(blockRepositoryProvider);
+    final textMode = tool.tool == DrawTool.text;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final viewW = box.maxWidth.clamp(0.0, 1100.0);
+        _scale = viewW / PageLayout.width;
+        final pageH = [
+          _contentBottom(blocks) + PageLayout.freeSpaceBelow,
+          box.maxHeight / _scale,
+        ].reduce((a, b) => a > b ? a : b);
+
+        final items = <Widget>[];
+        for (final b in blocks) {
+          if (b.type == BlockType.drawing) continue;
+          final x = (b.data['x'] as num).toDouble();
+          final y = (b.data['y'] as num).toDouble();
+          final Widget child = switch (b.type) {
+            BlockType.text => SizedBox(
+              width:
+                  (b.data['w'] as num?)?.toDouble() ??
+                  PageLayout.defaultTextWidth,
+              child: TextBlockView(
+                block: b,
+                autofocus: b.id == _focusTextId,
+                onChanged: (d) => repo.updateBlockData(b.id, d),
+                onEmptyBlur: () => repo.deleteBlock(b.id),
+              ),
             ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 900),
-                child: ReorderableListView.builder(
-                  scrollController: _scroll,
-                  buildDefaultDragHandles: false,
-                  padding: const EdgeInsets.fromLTRB(4, 8, 8, 120),
-                  itemCount: list.length,
-                  onReorderItem: (from, to) {
-                    if (to == from) return;
-                    final rest = [...list]..removeAt(from);
-                    final after = to == 0 ? null : rest[to - 1].order;
-                    final before = to >= rest.length ? null : rest[to].order;
-                    repo.moveBlock(list[from].id, after: after, before: before);
-                  },
-                  itemBuilder: (context, i) {
-                    final b = list[i];
-                    final next = i + 1 < list.length ? list[i + 1].order : null;
-                    return _BlockRow(
-                      key: ValueKey(b.id),
-                      anchorKey: _anchors.putIfAbsent(b.id, GlobalKey.new),
-                      highlighted: b.id == _highlightId,
-                      index: i,
-                      block: b,
-                      paper: nb.paper,
-                      fingerDraws: fingerDraws,
-                      autofocus: b.id == _focusBlockId,
-                      onChanged: (data) => repo.updateBlockData(b.id, data),
-                      onDelete: () => repo.deleteBlock(b.id),
-                      onInsertBelow: (type) =>
-                          _add(type, after: b.order, before: next),
-                    );
-                  },
-                ),
+            BlockType.table => TableBlockView(
+              block: b,
+              onChanged: (d) => repo.updateBlockData(b.id, d),
+            ),
+            _ => Text('Blok typu ${b.type.name}'),
+          };
+          items.add(
+            Positioned(
+              key: ValueKey(b.id),
+              left: x,
+              top: y,
+              child: _PlacedItem(
+                highlighted: b.id == _highlightId,
+                movable: textMode,
+                onMoved: (d) => repo.updateBlockData(b.id, {
+                  ...b.data,
+                  'x': (x + d.dx).clamp(0.0, PageLayout.width - 100),
+                  'y': (y + d.dy).clamp(0.0, double.infinity),
+                }),
+                onDelete: () => repo.deleteBlock(b.id),
+                child: child,
               ),
             ),
           );
-        },
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Na úzkém telefonu se lišta dá posunout do strany.
-              Flexible(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      FilledButton.tonalIcon(
-                        onPressed: () => _add(BlockType.text),
-                        icon: const Icon(Icons.notes),
-                        label: const Text('Text'),
+        }
+
+        final transcripts = <Widget>[
+          if (showTranscript)
+            for (final c in _clusters.clusters)
+              if (c.recognized.isNotEmpty && c.bounds != null)
+                Positioned(
+                  left: PageLayout.marginX + 10,
+                  top: c.bounds!.top,
+                  width: PageLayout.width - PageLayout.marginX - 18,
+                  child: GestureDetector(
+                    onTap: () => _editTranscript(c),
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: c.blockId == _highlightId
+                            ? const Color(0x331E88E5)
+                            : null,
+                        borderRadius: BorderRadius.circular(4),
                       ),
-                      const SizedBox(width: 12),
-                      FilledButton.tonalIcon(
-                        onPressed: () => _add(BlockType.drawing),
-                        icon: const Icon(Icons.draw_outlined),
-                        label: const Text('Kresba'),
+                      child: Text(
+                        c.recognized,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          height: 1.3,
+                          color: Color(0xFF2E7D32),
+                        ),
                       ),
-                      const SizedBox(width: 12),
-                      FilledButton.tonalIcon(
-                        onPressed: () => _add(BlockType.table),
-                        icon: const Icon(Icons.table_chart_outlined),
-                        label: const Text('Tabulka'),
-                      ),
-                      const SizedBox(width: 12),
-                      const _PenToolButton(),
-                    ],
+                    ),
                   ),
+                ),
+        ];
+
+        final page = SizedBox(
+          width: PageLayout.width,
+          height: pageH,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // Klepnutí do prázdna s nástrojem Text založí textové pole.
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: textMode
+                      ? (d) => _addText(
+                          Offset(
+                            d.localPosition.dx.clamp(
+                              0,
+                              PageLayout.marginX - 200,
+                            ),
+                            d.localPosition.dy - 14,
+                          ),
+                        )
+                      : null,
+                  child: CustomPaint(painter: _PagePaperPainter(nb.paper)),
+                ),
+              ),
+              ...transcripts,
+              ...items,
+              // Kreslicí vrstva nad vším: pero píše i přes text (podtržení,
+              // zvýraznění). S nástrojem Text se vypne, aby šlo psát do polí.
+              Positioned.fill(
+                child: IgnorePointer(
+                  ignoring: textMode,
+                  child: _PageInkLayer(controller: _ink),
                 ),
               ),
             ],
           ),
+        );
+
+        return ScrollConfiguration(
+          // Pero stránku neroluje, píše. Roluje prst, kolečko a touchpad.
+          behavior: ScrollConfiguration.of(context).copyWith(
+            dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.trackpad},
+          ),
+          child: SingleChildScrollView(
+            controller: _scroll,
+            child: Center(
+              child: SizedBox(
+                width: viewW,
+                height: pageH * _scale,
+                child: Transform.scale(
+                  scale: _scale,
+                  alignment: Alignment.topLeft,
+                  child: OverflowBox(
+                    alignment: Alignment.topLeft,
+                    minWidth: PageLayout.width,
+                    maxWidth: PageLayout.width,
+                    minHeight: pageH,
+                    maxHeight: pageH,
+                    child: page,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _toolbar(BuildContext context, List<Block> blocks) {
+    final tool = ref.watch(inkToolProvider);
+    final n = ref.read(inkToolProvider.notifier);
+    Widget toolBtn(DrawTool t, IconData icon, String tip) => IconButton(
+      tooltip: tip,
+      isSelected: tool.tool == t,
+      style: IconButton.styleFrom(
+        backgroundColor: tool.tool == t
+            ? Theme.of(context).colorScheme.secondaryContainer
+            : null,
+      ),
+      icon: Icon(icon, color: tool.tool == t ? Color(tool.color) : null),
+      onPressed: () => n.setTool(t),
+    );
+    final shapeSelected = const {
+      DrawTool.line,
+      DrawTool.arrow,
+      DrawTool.rect,
+      DrawTool.circle,
+    }.contains(tool.tool);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    toolBtn(DrawTool.pen, Icons.edit_outlined, 'Pero'),
+                    toolBtn(
+                      DrawTool.highlighter,
+                      Icons.border_color_outlined,
+                      'Zvýrazňovač',
+                    ),
+                    PopupMenuButton<DrawTool>(
+                      tooltip: 'Tvary',
+                      onSelected: n.setTool,
+                      itemBuilder: (_) => [
+                        for (final (t, icon, name) in drawTools)
+                          if (const {
+                            DrawTool.line,
+                            DrawTool.arrow,
+                            DrawTool.rect,
+                            DrawTool.circle,
+                          }.contains(t))
+                            PopupMenuItem(
+                              value: t,
+                              child: ListTile(
+                                leading: Icon(icon),
+                                title: Text(name),
+                              ),
+                            ),
+                      ],
+                      child: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: shapeSelected
+                              ? Theme.of(context).colorScheme.secondaryContainer
+                              : null,
+                        ),
+                        child: Icon(
+                          shapeSelected
+                              ? drawTools
+                                    .firstWhere((d) => d.$1 == tool.tool)
+                                    .$2
+                              : Icons.category_outlined,
+                          color: shapeSelected ? Color(tool.color) : null,
+                        ),
+                      ),
+                    ),
+                    toolBtn(
+                      DrawTool.eraser,
+                      Icons.cleaning_services_outlined,
+                      'Guma',
+                    ),
+                    toolBtn(
+                      DrawTool.text,
+                      Icons.title,
+                      'Text: klepněte kamkoli do stránky',
+                    ),
+                    const PenToolButton(),
+                    IconButton(
+                      tooltip: 'Zpět',
+                      icon: const Icon(Icons.undo),
+                      onPressed: _ink.undo,
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      onPressed: () => _addTextBelow(blocks),
+                      icon: const Icon(Icons.keyboard_outlined),
+                      label: const Text('Psát'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _addTable(blocks),
+                      icon: const Icon(Icons.table_chart_outlined),
+                      label: const Text('Tabulka'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _BlockRow extends StatelessWidget {
-  const _BlockRow({
-    super.key,
-    required this.anchorKey,
+/// Položka ve stránce (text, tabulka). S nástrojem Text má úchyt pro
+/// přesun a nabídku.
+class _PlacedItem extends StatelessWidget {
+  const _PlacedItem({
+    required this.child,
     required this.highlighted,
-    required this.index,
-    required this.block,
-    required this.paper,
-    required this.fingerDraws,
-    required this.autofocus,
-    required this.onChanged,
+    required this.movable,
+    required this.onMoved,
     required this.onDelete,
-    required this.onInsertBelow,
   });
 
-  final GlobalKey anchorKey;
+  final Widget child;
   final bool highlighted;
-  final int index;
-  final Block block;
-  final Paper paper;
-  final bool fingerDraws;
-  final bool autofocus;
-  final void Function(Map<String, Object?> data) onChanged;
+  final bool movable;
+  final void Function(Offset delta) onMoved;
   final VoidCallback onDelete;
-  final void Function(BlockType type) onInsertBelow;
 
   @override
   Widget build(BuildContext context) {
-    final Widget content = switch (block.type) {
-      BlockType.text => TextBlockView(
-        block: block,
-        onChanged: onChanged,
-        autofocus: autofocus,
-      ),
-      BlockType.table => TableBlockView(block: block, onChanged: onChanged),
-      BlockType.drawing => DrawingBlockView(
-        block: block,
-        paper: paper,
-        fingerDraws: fingerDraws,
-        onChanged: onChanged,
-      ),
-      _ => Padding(
-        padding: const EdgeInsets.all(8),
-        child: Text('Blok typu ${block.type.name} zatím neumím zobrazit.'),
-      ),
-    };
-    return AnimatedContainer(
-      key: anchorKey,
-      duration: const Duration(milliseconds: 400),
-      decoration: BoxDecoration(
-        color: highlighted ? const Color(0x331E88E5) : null,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 400),
+          decoration: BoxDecoration(
+            color: highlighted ? const Color(0x331E88E5) : null,
+            border: movable ? Border.all(color: const Color(0x331E88E5)) : null,
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: child,
+        ),
+        if (movable)
+          Positioned(
+            left: -30,
+            top: 0,
+            child: _MoveHandle(onMoved: onMoved, onDelete: onDelete),
+          ),
+      ],
+    );
+  }
+}
+
+class _MoveHandle extends StatefulWidget {
+  const _MoveHandle({required this.onMoved, required this.onDelete});
+  final void Function(Offset delta) onMoved;
+  final VoidCallback onDelete;
+
+  @override
+  State<_MoveHandle> createState() => _MoveHandleState();
+}
+
+class _MoveHandleState extends State<_MoveHandle> {
+  Offset _drag = Offset.zero;
+
+  @override
+  Widget build(BuildContext context) {
+    return Transform.translate(
+      offset: _drag,
+      child: Column(
         children: [
-          ReorderableDragStartListener(
-            index: index,
+          GestureDetector(
+            onPanUpdate: (d) => setState(() => _drag += d.delta),
+            onPanEnd: (_) {
+              widget.onMoved(_drag);
+              setState(() => _drag = Offset.zero);
+            },
             child: const Padding(
-              padding: EdgeInsets.fromLTRB(4, 8, 4, 8),
-              child: Icon(
-                Icons.drag_indicator,
-                size: 20,
-                color: Colors.black26,
-              ),
+              padding: EdgeInsets.all(3),
+              child: Icon(Icons.open_with, size: 22, color: Colors.black45),
             ),
           ),
-          Expanded(child: content),
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.more_vert, size: 20, color: Colors.black38),
-            onSelected: (v) => switch (v) {
-              'text' => onInsertBelow(BlockType.text),
-              'drawing' => onInsertBelow(BlockType.drawing),
-              'table' => onInsertBelow(BlockType.table),
-              'delete' => onDelete(),
-              _ => null,
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'text', child: Text('Vložit text pod')),
-              PopupMenuItem(value: 'drawing', child: Text('Vložit kresbu pod')),
-              PopupMenuItem(value: 'table', child: Text('Vložit tabulku pod')),
-              PopupMenuItem(value: 'delete', child: Text('Smazat blok')),
-            ],
+          GestureDetector(
+            onTap: widget.onDelete,
+            child: const Padding(
+              padding: EdgeInsets.all(3),
+              child: Icon(
+                Icons.delete_outline,
+                size: 22,
+                color: Colors.black38,
+              ),
+            ),
           ),
         ],
       ),
@@ -361,136 +805,101 @@ class _BlockRow extends StatelessWidget {
   }
 }
 
-/// Barvy pera.
-const penColors = <int>[
-  0xFF1A1A1A,
-  0xFF1E5BD8,
-  0xFFD32F2F,
-  0xFF2E7D32,
-  0xFFF57C00,
-  0xFF7B1FA2,
-  0xFF6D4C41,
-  0xFF9E9E9E,
-];
-
-/// Nástroje kresby s ikonou a názvem.
-const drawTools = <(DrawTool, IconData, String)>[
-  (DrawTool.pen, Icons.edit_outlined, 'Pero'),
-  (DrawTool.line, Icons.horizontal_rule, 'Čára'),
-  (DrawTool.arrow, Icons.arrow_right_alt, 'Šipka'),
-  (DrawTool.rect, Icons.crop_square, 'Obdélník'),
-  (DrawTool.circle, Icons.circle_outlined, 'Kružnice'),
-  (DrawTool.eraser, Icons.cleaning_services_outlined, 'Guma'),
-];
-
-/// Tloušťky pera (logické pixely při středním tlaku).
-const penWidths = <(double, String)>[
-  (1.5, 'Tenká'),
-  (2.5, 'Střední'),
-  (5, 'Silná'),
-];
-
-/// Tlačítko s aktuální barvou pera, otevře výběr barvy a tloušťky.
-class _PenToolButton extends ConsumerWidget {
-  const _PenToolButton();
+class _PagePaperPainter extends CustomPainter {
+  const _PagePaperPainter(this.paper);
+  final Paper paper;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final tool = ref.watch(inkToolProvider);
-    return IconButton.filledTonal(
-      tooltip: 'Barva a tloušťka pera',
-      onPressed: () => showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
-        builder: (_) => const _PenToolSheet(),
-      ),
-      icon: Icon(
-        drawTools.firstWhere((d) => d.$1 == tool.tool).$2,
-        color: Color(tool.color),
-      ),
+  void paint(Canvas canvas, Size size) {
+    PaperPainter(paper: paper).paint(canvas, size);
+    // Okraj stránky pro přepis rukopisu.
+    canvas.drawLine(
+      const Offset(PageLayout.marginX, 0),
+      Offset(PageLayout.marginX, size.height),
+      Paint()
+        ..color = const Color(0x40E57373)
+        ..strokeWidth = 1.5,
     );
   }
-}
-
-class _PenToolSheet extends ConsumerWidget {
-  const _PenToolSheet();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final tool = ref.watch(inkToolProvider);
-    final n = ref.read(inkToolProvider.notifier);
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+  bool shouldRepaint(_PagePaperPainter old) => old.paper != paper;
+}
+
+/// Kreslicí vrstva stránky. Je průhledná pro dotyky, které nekreslí
+/// (prst, když prst roluje), takže pod ní jde rolovat a psát do polí.
+class _PageInkLayer extends StatelessWidget {
+  const _PageInkLayer({required this.controller});
+  final InkController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    return RawGestureDetector(
+      behavior: HitTestBehavior.translucent,
+      gestures: {
+        _InkClaim: GestureRecognizerFactoryWithHandlers<_InkClaim>(
+          () => _InkClaim(c),
+          (r) => r.controller = c,
+        ),
+      },
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: c.pointerDown,
+        onPointerMove: c.pointerMove,
+        onPointerUp: c.pointerUp,
+        onPointerCancel: c.pointerCancel,
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            const Text('Nástroj'),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final (t, icon, name) in drawTools)
-                  ChoiceChip(
-                    avatar: Icon(icon, size: 18),
-                    label: Text(name),
-                    selected: tool.tool == t,
-                    onSelected: (_) => n.setTool(t),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            const Text('Barva pera'),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                for (final c in penColors)
-                  InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () => n.setColor(c),
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: Color(c),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: c == tool.color
-                              ? Theme.of(context).colorScheme.primary
-                              : Colors.black12,
-                          width: c == tool.color ? 4 : 1,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            const Text('Tloušťka'),
-            const SizedBox(height: 12),
-            SegmentedButton<double>(
-              segments: [
-                for (final (w, name) in penWidths)
-                  ButtonSegment(
-                    value: w,
-                    label: Text(name),
-                    icon: Container(
-                      width: 18,
-                      height: w * 1.4,
-                      color: Color(tool.color),
-                    ),
-                  ),
-              ],
-              selected: {tool.width},
-              onSelectionChanged: (s) => n.setWidth(s.first),
-            ),
+            RepaintBoundary(child: CustomPaint(painter: _Committed(c))),
+            CustomPaint(painter: _Live(c)),
           ],
         ),
       ),
     );
   }
+}
+
+class _InkClaim extends EagerGestureRecognizer {
+  _InkClaim(this.controller);
+  InkController controller;
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) =>
+      controller.accepts(event) && super.isPointerAllowed(event);
+}
+
+class _Committed extends CustomPainter {
+  _Committed(this.c) : super(repaint: c.committed);
+  final InkController c;
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      canvas.drawPicture(c.committedPicture());
+
+  @override
+  bool? hitTest(Offset position) => false;
+
+  @override
+  bool shouldRepaint(_Committed old) => old.c != c;
+}
+
+class _Live extends CustomPainter {
+  _Live(this.c) : super(repaint: c.live);
+  final InkController c;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = c.current;
+    if (s != null) paintStroke(canvas, s, c.predicted);
+    final shape = c.currentShape;
+    if (shape != null) paintShape(canvas, shape);
+  }
+
+  @override
+  bool? hitTest(Offset position) => false;
+
+  @override
+  bool shouldRepaint(_Live old) => old.c != c;
 }

@@ -11,11 +11,15 @@ class TextBlockView extends StatefulWidget {
     required this.block,
     required this.onChanged,
     this.autofocus = false,
+    this.onEmptyBlur,
   });
 
   final Block block;
   final void Function(Map<String, Object?> data) onChanged;
   final bool autofocus;
+
+  /// Volá se, když pole ztratí fokus a je prázdné (smaže se).
+  final VoidCallback? onEmptyBlur;
 
   @override
   State<TextBlockView> createState() => _TextBlockViewState();
@@ -73,6 +77,7 @@ class _TextBlockViewState extends State<TextBlockView> {
       onTapOutside: (_) {
         _focus.unfocus();
         _save();
+        if (_controller.text.trim().isEmpty) widget.onEmptyBlur?.call();
       },
       style: Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.45),
       decoration: const InputDecoration(
