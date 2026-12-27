@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -32,6 +33,7 @@ class PlatformStoreBackend implements StoreBackend {
     final n = _file(d, 'sesity.json');
     if (await n.exists()) {
       final b = _file(d, 'bloky.json');
+      debugPrint('Data: načtena ze souborů');
       return StoredData(
         await n.readAsString(),
         await b.exists() ? await b.readAsString() : null,
@@ -43,6 +45,9 @@ class PlatformStoreBackend implements StoreBackend {
       await _file(d, 'zaloha-sesity.json').writeAsString(old.notebooks);
       await _file(d, 'zaloha-bloky.json').writeAsString(old.blocks ?? '');
       await write(old);
+      debugPrint('Data: převzata ze starého úložiště do souborů');
+    } else {
+      debugPrint('Data: zatím žádná');
     }
     return old;
   }

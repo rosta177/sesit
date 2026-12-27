@@ -19,6 +19,9 @@ class HandwritingRecognizer {
   /// Stav stahování modelu pro zobrazení v UI.
   final downloading = ValueNotifier<bool>(false);
 
+  /// Poslední chyba převodu (null = v pořádku), ukáže se v okraji stránky.
+  final problem = ValueNotifier<String?>(null);
+
   static bool get isSupported =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||
@@ -28,19 +31,25 @@ class HandwritingRecognizer {
     try {
       if (!await _models.isModelDownloaded(language)) {
         downloading.value = true;
+        debugPrint('Rukopis: stahuji model $language');
         final ok = await _models.downloadModel(language, isWifiRequired: false);
         downloading.value = false;
         if (!ok) {
           _ready = null; // zkusí se znovu příště
+          problem.value = 'Model češtiny se nepodařilo stáhnout.';
+          debugPrint('Rukopis: model se nestáhl');
           return false;
         }
       }
       _recognizer = mlkit.DigitalInkRecognizer(languageCode: language);
+      problem.value = null;
+      debugPrint('Rukopis: model připraven');
       return true;
     } catch (e) {
       downloading.value = false;
       _ready = null;
-      debugPrint('Model rukopisu se nepodařilo připravit: $e');
+      problem.value = 'Model rukopisu nejde připravit: $e';
+      debugPrint('Rukopis: model se nepodařilo připravit: $e');
       return false;
     }
   }();
@@ -83,15 +92,19 @@ class HandwritingRecognizer {
           }
         }
       } catch (e) {
-        debugPrint('Převod rukopisu selhal: $e');
+        problem.value = 'Převod rukopisu selhal: $e';
+        debugPrint('Rukopis: převod selhal: $e');
         return null;
       }
     }
+    problem.value = null;
+    debugPrint('Rukopis: rozpoznáno ${out.join(' ').length} znaků');
     return out.join('\n');
   }
 
   Future<void> dispose() async {
     downloading.dispose();
+    problem.dispose();
     await _recognizer?.close();
   }
 }

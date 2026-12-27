@@ -31,11 +31,38 @@ start_app 2-nove
 adb shell am force-stop $PKG
 start_app 3-nove-znovu
 
+# Otevřít uvítací sešit a perem (stylus) napsat pár tahů, pak počkat na
+# stažení modelu a převod rukopisu. Výsledek je v logu pod značkou flutter.
+tap_text() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb shell cat /sdcard/ui.xml > $OUT/ui-$2.xml
+  b=$(grep -o "[^>]*$1[^>]*" $OUT/ui-$2.xml | grep -o 'bounds="[^"]*"' | head -1 | grep -oE '[0-9]+')
+  set -- $b
+  [ -n "$4" ] && adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+}
+adb shell wm size
+tap_text "Vítejte" seznam
+sleep 5
+adb exec-out screencap -p > $OUT/obrazovka-4-sesit.png
+W=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | cut -dx -f1)
+H=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | cut -dx -f2)
+Y=$(( H / 2 ))
+X=$(( W / 4 ))
+# Písmena „ahoj“ zhruba: několik tahů vedle sebe.
+adb shell input stylus swipe $X $Y $((X+40)) $((Y+80)) 300
+adb shell input stylus swipe $((X+60)) $Y $((X+60)) $((Y+80)) 300
+adb shell input stylus swipe $((X+100)) $((Y+40)) $((X+140)) $((Y+80)) 300
+adb shell input stylus swipe $((X+180)) $((Y+40)) $((X+180)) $((Y+120)) 300
+sleep 90
+adb exec-out screencap -p > $OUT/obrazovka-5-rukopis.png
+adb shell pidof $PKG > $OUT/pid-4-rukopis.txt || echo "NEBEZI" > $OUT/pid-4-rukopis.txt
+
 adb logcat -d > $OUT/logcat.txt
 grep -nE "FATAL|Fatal signal|AndroidRuntime|libc  |DEBUG   |crash|Abort" $OUT/logcat.txt | head -200 > $OUT/pady.txt || true
 cat $OUT/pid-*.txt
+grep -E " I flutter|E flutter" $OUT/logcat.txt | tail -40
 cat $OUT/pady.txt | head -120
-if grep -q NEBEZI $OUT/pid-2-nove.txt $OUT/pid-3-nove-znovu.txt; then
+if grep -q NEBEZI $OUT/pid-2-nove.txt $OUT/pid-3-nove-znovu.txt $OUT/pid-4-rukopis.txt; then
   echo "::error::Nové sestavení v emulátoru neběží"
   exit 1
 fi

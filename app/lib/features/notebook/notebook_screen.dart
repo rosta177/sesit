@@ -144,6 +144,21 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
       _ink.shapes.addAll(c.shapes);
     }
     _ink.committed.notify();
+    _recognizeMissing();
+  }
+
+  /// Zápisy s rukopisem, které ještě nemají přepis (třeba když se minule
+  /// nestáhl model), se zkusí převést znovu.
+  void _recognizeMissing() {
+    if (!HandwritingRecognizer.isSupported) return;
+    for (final c in _clusters.clusters) {
+      if (c.edited || c.recognized.isNotEmpty || c.writing.isEmpty) continue;
+      _recognizeTimers[c]?.cancel();
+      _recognizeTimers[c] = Timer(
+        const Duration(milliseconds: 800),
+        () => _recognize(c),
+      );
+    }
   }
 
   /// Starší bloky (seznam pod sebou) se jednou rozmístí na stránku.
@@ -458,7 +473,15 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
           }
           _loadInk(list);
           _maybeScrollToTarget(list);
-          return _page(context, nb, list, tool, showTranscript);
+          return Column(
+            children: [
+              _HandwritingStatus(
+                recognizer: ref.read(handwritingProvider),
+                onRetry: _recognizeMissing,
+              ),
+              Expanded(child: _page(context, nb, list, tool, showTranscript)),
+            ],
+          );
         },
       ),
       bottomNavigationBar: blocks.value == null
@@ -1200,3 +1223,60 @@ class _Live extends CustomPainter {
 }
 
 enum _PinchTarget { image, selection, page }
+
+/// Pruh nad stránkou, když se stahuje model rukopisu nebo převod nejde.
+class _HandwritingStatus extends StatelessWidget {
+  const _HandwritingStatus({required this.recognizer, required this.onRetry});
+
+  final HandwritingRecognizer recognizer;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        recognizer.downloading,
+        recognizer.problem,
+      ]),
+      builder: (context, _) {
+        final problem = recognizer.problem.value;
+        if (recognizer.downloading.value) {
+          return const _StatusBar(
+            text: 'Stahuji model češtiny pro přepis rukopisu…',
+          );
+        }
+        if (problem == null) return const SizedBox.shrink();
+        return _StatusBar(
+          text: 'Přepis rukopisu nefunguje. $problem',
+          action: TextButton(
+            onPressed: onRetry,
+            child: const Text('Zkusit znovu'),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _StatusBar extends StatelessWidget {
+  const _StatusBar({required this.text, this.action});
+
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Theme.of(context).colorScheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        child: Row(
+          children: [
+            Expanded(child: Text(text)),
+            ?action,
+          ],
+        ),
+      ),
+    );
+  }
+}
