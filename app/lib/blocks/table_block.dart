@@ -11,10 +11,28 @@ class TableBlockView extends StatefulWidget {
     super.key,
     required this.block,
     required this.onChanged,
+    this.paperColor = Colors.white,
   });
 
   final Block block;
   final void Function(Map<String, Object?> data) onChanged;
+
+  /// Barva papíru, kterou tabulka zakryje řádkování pod sebou.
+  final Color paperColor;
+
+  /// Krytí pozadí tabulky (0 = průhledné, 1 = zakryje papír), v datech `bg`.
+  static double opacityOf(Block b) =>
+      ((b.data['bg'] as num?)?.toDouble() ?? 1).clamp(0.0, 1.0);
+
+  /// Velikost tabulky (bez měřítka stránky), i s tlačítky pod ní.
+  static Size sizeOf(Block b) {
+    final rows = (b.data['rows'] as num?)?.toInt() ?? 3;
+    final cols = (b.data['cols'] as num?)?.toInt() ?? 3;
+    return Size(
+      headerSize + cols * cellWidth,
+      headerSize * 0.75 + rows * cellHeight + 40,
+    );
+  }
 
   static const double cellWidth = 110;
   static const double cellHeight = 40;
@@ -168,6 +186,9 @@ class _TableBlockViewState extends State<TableBlockView> {
           scrollDirection: Axis.horizontal,
           child: Container(
             decoration: BoxDecoration(
+              color: widget.paperColor.withValues(
+                alpha: TableBlockView.opacityOf(widget.block),
+              ),
               border: Border(top: border, left: border),
             ),
             child: Column(
@@ -268,6 +289,41 @@ class _TableBlockViewState extends State<TableBlockView> {
               onPressed: _paste,
               icon: const Icon(Icons.content_paste, size: 18),
               label: const Text('Vložit ze schránky'),
+            ),
+            PopupMenuButton<double>(
+              tooltip: 'Pozadí tabulky',
+              initialValue: TableBlockView.opacityOf(widget.block),
+              onSelected: (v) =>
+                  widget.onChanged({...widget.block.data, 'bg': v}),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 1.0, child: Text('Pozadí zakryje papír')),
+                PopupMenuItem(value: 0.7, child: Text('Pozadí 70 %')),
+                PopupMenuItem(value: 0.4, child: Text('Pozadí 40 %')),
+                PopupMenuItem(value: 0.0, child: Text('Průhledné pozadí')),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.opacity,
+                      size: 18,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Pozadí',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),

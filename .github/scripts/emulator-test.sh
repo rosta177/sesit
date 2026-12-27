@@ -64,6 +64,10 @@ grep -E " I flutter|E flutter" $OUT/logcat.txt | tail -40
 grep -nE -A25 "Error registering plugin" $OUT/logcat.txt | head -120
 grep -nE "MlKit|mlkit|DigitalInk" $OUT/logcat.txt | head -40
 cat $OUT/pady.txt | head -120
+if grep -q "Error registering plugin" $OUT/logcat.txt; then
+  echo "::error::Některý plugin se nezaregistroval"
+  exit 1
+fi
 if grep -q NEBEZI $OUT/pid-2-nove.txt $OUT/pid-3-nove-znovu.txt $OUT/pid-4-rukopis.txt; then
   echo "::error::Nové sestavení v emulátoru neběží"
   exit 1

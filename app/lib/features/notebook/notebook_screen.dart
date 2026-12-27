@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../blocks/photo_block.dart';
+import '../../blocks/scaled_box.dart';
 import '../../blocks/table_block.dart';
 import '../../blocks/text_block.dart';
 import '../../data/providers.dart';
@@ -528,29 +529,56 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
           box.maxHeight / _scale,
         ].reduce((a, b) => a > b ? a : b);
 
+        // Obrázky a tabulky, které strojový text obtéká.
+        final obstacles = <Rect>[
+          for (final b in blocks)
+            if (b.type == BlockType.photo)
+              Rect.fromLTWH(
+                (b.data['x'] as num).toDouble(),
+                (b.data['y'] as num).toDouble(),
+                ((b.data['w'] as num?)?.toDouble() ?? 400) *
+                    (b.id == _pinchImageId ? _pinchImageScale : 1),
+                ((b.data['h'] as num?)?.toDouble() ?? 300) *
+                    (b.id == _pinchImageId ? _pinchImageScale : 1),
+              )
+            else if (b.type == BlockType.table)
+              Offset(
+                    (b.data['x'] as num).toDouble(),
+                    (b.data['y'] as num).toDouble(),
+                  ) &
+                  TableBlockView.sizeOf(b) * PageLayout.tableScale,
+        ];
         final items = <Widget>[];
         for (final b in blocks) {
           if (b.type == BlockType.drawing) continue;
           final x = (b.data['x'] as num).toDouble();
           final y = (b.data['y'] as num).toDouble();
+          final textW =
+              (b.data['w'] as num?)?.toDouble() ?? PageLayout.defaultTextWidth;
           final Widget child = switch (b.type) {
             BlockType.text => SizedBox(
-              width:
-                  (b.data['w'] as num?)?.toDouble() ??
-                  PageLayout.defaultTextWidth,
+              width: textW,
               child: TextBlockView(
                 block: b,
                 fontSize: PageLayout.textSize,
+                width: textW,
+                obstacles: [
+                  for (final o in obstacles)
+                    if (o.right > x && o.left < x + textW && o.bottom > y)
+                      o.shift(Offset(-x, -y)),
+                ],
                 autofocus: b.id == _focusTextId,
                 onChanged: (d) => repo.updateBlockData(b.id, d),
                 onEmptyBlur: () => repo.deleteBlock(b.id),
               ),
             ),
-            BlockType.table => Transform.scale(
+            BlockType.table => ScaledBox(
               scale: PageLayout.tableScale,
-              alignment: Alignment.topLeft,
               child: TableBlockView(
                 block: b,
+                paperColor: nb.background == null
+                    ? Colors.white
+                    : Color(nb.background!),
                 onChanged: (d) => repo.updateBlockData(b.id, d),
               ),
             ),

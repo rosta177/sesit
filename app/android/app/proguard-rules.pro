@@ -6,3 +6,12 @@
 -keep class androidx.work.impl.WorkDatabase_Impl { *; }
 -keep class androidx.work.** { *; }
 -keep class androidx.room.** { *; }
+
+# ML Kit (přepis rukopisu) hledá své komponenty podle jmen v manifestu.
+# R8 je přejmenoval, plugin se pak nezaregistroval („MissingPluginException
+# vision#manageInkModels“) a přepis rukopisu nefungoval.
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_** { *; }
+-keep class com.google.firebase.components.** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
+-keep class com.google_mlkit_** { *; }

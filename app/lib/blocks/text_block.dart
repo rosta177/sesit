@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:core/core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'wrapped_text.dart';
+
 /// Textový blok. Prototyp používá prostý text; editor s formátováním
 /// (flutter_quill nebo appflowy_editor) se vybere v etapě 1.
 class TextBlockView extends StatefulWidget {
@@ -13,6 +15,8 @@ class TextBlockView extends StatefulWidget {
     this.autofocus = false,
     this.onEmptyBlur,
     this.fontSize,
+    this.obstacles = const [],
+    this.width,
   });
 
   final Block block;
@@ -25,14 +29,26 @@ class TextBlockView extends StatefulWidget {
   /// Velikost písma, `null` = podle motivu.
   final double? fontSize;
 
+  /// Obrázky a tabulky v souřadnicích bloku, které text obtéká.
+  final List<Rect> obstacles;
+
+  /// Šířka bloku, potřebná pro obtékání.
+  final double? width;
+
   @override
   State<TextBlockView> createState() => _TextBlockViewState();
 }
 
 class _TextBlockViewState extends State<TextBlockView> {
   late final _controller = TextEditingController(text: widget.block.text);
-  final _focus = FocusNode();
+  late final _focus = FocusNode()..addListener(_onFocus);
   Timer? _debounce;
+
+  bool _editing = false;
+
+  void _onFocus() => setState(() {
+    if (!_focus.hasFocus) _editing = false;
+  });
 
   @override
   void didUpdateWidget(TextBlockView old) {
@@ -68,6 +84,31 @@ class _TextBlockViewState extends State<TextBlockView> {
 
   @override
   Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodyLarge
+        ?.copyWith(height: 1.45, fontSize: widget.fontSize);
+    // Mimo úpravy text obtéká obrázky a tabulky; klepnutím se upravuje.
+    if (!_editing &&
+        !_focus.hasFocus &&
+        widget.obstacles.isNotEmpty &&
+        widget.width != null &&
+        _controller.text.isNotEmpty &&
+        style != null) {
+      return GestureDetector(
+        behavior: HitTestBehavior.deferToChild,
+        onTap: () {
+          setState(() => _editing = true);
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _focus.requestFocus(),
+          );
+        },
+        child: WrappedText(
+          text: _controller.text,
+          style: style,
+          width: widget.width!,
+          obstacles: widget.obstacles,
+        ),
+      );
+    }
     return TextField(
       controller: _controller,
       focusNode: _focus,
@@ -83,8 +124,7 @@ class _TextBlockViewState extends State<TextBlockView> {
         _save();
         if (_controller.text.trim().isEmpty) widget.onEmptyBlur?.call();
       },
-      style: Theme.of(context).textTheme.bodyLarge
-          ?.copyWith(height: 1.45, fontSize: widget.fontSize),
+      style: style,
       decoration: const InputDecoration(
         border: InputBorder.none,
         hintText: 'Pište nebo diktujte…',
