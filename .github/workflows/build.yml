@@ -78,20 +78,6 @@ jobs:
         with:
           name: sesit-${{ github.run_number }}
           path: sesit-${{ github.run_number }}.apk
-      # Poslední sestavení je i ke stažení přímo v tabletu ze stránky
-      # Releases (předběžné vydání „prototyp“), bez rozbalování ZIPu.
-      - name: Zveřejnit jako předběžné vydání „prototyp“
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete prototyp --yes --cleanup-tag || true
-          gh release create prototyp "sesit-${{ github.run_number }}.apk" \
-            --prerelease \
-            --target "$GITHUB_SHA" \
-            --title "Sešit ${{ github.run_number }}" \
-            --notes "Automatické sestavení z větve ${GITHUB_REF_NAME}, commit ${GITHUB_SHA::7}. Stáhněte sesit-${{ github.run_number }}.apk v tabletu a nainstalujte."
-
 
   emulator:
     name: Spuštění v emulátoru
@@ -99,6 +85,9 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v7
       - name: Povolit KVM
@@ -132,6 +121,20 @@ jobs:
         with:
           name: emulator-vysledky
           path: emulator-vysledky
+      # Poslední sestavení je i ke stažení přímo v tabletu ze stránky
+      # Releases (předběžné vydání „prototyp“), bez rozbalování ZIPu.
+      # Zveřejní se, jen když se v emulátoru spustilo.
+      - name: Zveřejnit jako předběžné vydání „prototyp“
+        if: success() && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete prototyp --yes --cleanup-tag || true
+          gh release create prototyp "nove/sesit-${{ github.run_number }}.apk" \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Sešit ${{ github.run_number }}" \
+            --notes "Automatické sestavení z větve ${GITHUB_REF_NAME}, commit ${GITHUB_SHA::7}. Stáhněte sesit-${{ github.run_number }}.apk v tabletu a nainstalujte."
 
   web:
     name: Webová verze
