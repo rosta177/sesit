@@ -68,6 +68,10 @@ if grep -q "Error registering plugin" $OUT/logcat.txt; then
   echo "::error::Některý plugin se nezaregistroval"
   exit 1
 fi
+if ! grep -q "Rukopis: rozpoznáno" $OUT/logcat.txt; then
+  echo "::error::Přepis rukopisu v emulátoru nefunguje"
+  exit 1
+fi
 if grep -q NEBEZI $OUT/pid-2-nove.txt $OUT/pid-3-nove-znovu.txt $OUT/pid-4-rukopis.txt; then
   echo "::error::Nové sestavení v emulátoru neběží"
   exit 1
