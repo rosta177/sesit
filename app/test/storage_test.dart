@@ -42,6 +42,9 @@ class _MemoryBackend implements StoreBackend {
 
   @override
   Future<String?> takeErrorLog() async => null;
+
+  @override
+  Future<String> describe() async => '';
 }
 
 void main() {

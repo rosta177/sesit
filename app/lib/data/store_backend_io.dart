@@ -89,6 +89,27 @@ class PlatformStoreBackend implements StoreBackend {
   }
 
   @override
+  Future<String> describe() async {
+    final base = await getApplicationSupportDirectory();
+    final files = [
+      '${base.path}/zapisnik/sesity.json',
+      '${base.path}/zapisnik/bloky.json',
+      '${base.path}/zapisnik/zaloha-bloky.json',
+      '${base.path}/datastore/FlutterSharedPreferences.preferences_pb',
+    ];
+    final out = StringBuffer('Uložená data:');
+    for (final path in files) {
+      final f = File(path);
+      final size = await f.exists() ? await f.length() : null;
+      out.write(
+        '\n  ${path.split('/').last}: '
+        '${size == null ? 'není' : '${(size / 1024).round()} kB'}',
+      );
+    }
+    return out.toString();
+  }
+
+  @override
   Future<String?> takeErrorLog() async {
     final f = _file(await _dataDir(), 'chyby.log');
     if (!await f.exists()) return null;

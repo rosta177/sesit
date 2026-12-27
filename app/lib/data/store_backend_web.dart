@@ -22,5 +22,8 @@ class PlatformStoreBackend implements StoreBackend {
   Future<void> appendErrorLog(String text) async {}
 
   @override
+  Future<String> describe() async => 'web';
+
+  @override
   Future<String?> takeErrorLog() async => null;
 }

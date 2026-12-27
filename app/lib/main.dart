@@ -10,6 +10,8 @@ import 'data/local_store.dart';
 import 'data/providers.dart';
 import 'data/store_backend.dart';
 
+const _build = String.fromEnvironment('BUILD_NUMBER', defaultValue: 'vývojové');
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   final backend = StoreBackend();
@@ -45,26 +47,51 @@ class _StartupGateState extends State<StartupGate> {
   LocalStore? _store;
   Object? _error;
   StackTrace? _stack;
-  String? _previousLog;
 
   @override
   void initState() {
     super.initState();
-    _open();
+    _checkCrash();
+  }
+
+  /// Hlášení o minulém pádu. Ukáže se ještě před načtením zápisů, aby šlo
+  /// zkopírovat, i kdyby aplikaci shazovalo právě načítání.
+  String? _crash;
+
+  Future<void> _checkCrash() async {
+    final parts = <String>[];
+    try {
+      final log = await widget.backend.takeErrorLog();
+      if (log != null) parts.add(log);
+    } catch (_) {}
+    if (parts.isEmpty) {
+      await _open();
+      return;
+    }
+    try {
+      parts.add(await widget.backend.describe());
+    } catch (_) {}
+    parts.add('Sestavení $_build');
+    if (mounted) setState(() => _crash = parts.join('\n\n'));
+  }
+
+  void _openWithoutData() {
+    setState(() {
+      _crash = null;
+      _store = LocalStore.inMemory();
+    });
   }
 
   Future<void> _open() async {
-    setState(() => _error = null);
+    setState(() {
+      _error = null;
+      _crash = null;
+    });
     try {
-      String? previous;
-      try {
-        previous = await widget.backend.takeErrorLog();
-      } catch (_) {}
       final store = await LocalStore.open(backend: widget.backend);
       if (!mounted) return;
       setState(() {
         _store = store;
-        _previousLog = previous;
       });
     } catch (e, s) {
       if (!mounted) return;
@@ -78,7 +105,7 @@ class _StartupGateState extends State<StartupGate> {
   @override
   Widget build(BuildContext context) {
     final store = _store;
-    if (store != null && _previousLog == null) {
+    if (store != null) {
       return ProviderScope(
         overrides: [localStoreProvider.overrideWithValue(store)],
         child: const ZapisnikApp(),
@@ -88,25 +115,29 @@ class _StartupGateState extends State<StartupGate> {
       debugShowCheckedModeBanner: false,
       home: Scaffold(
         body: SafeArea(
-          child: _error != null
+          child: _crash != null
+              ? _Report(
+                  title: 'Zápisník minule spadl',
+                  text:
+                      'Zápisy v zařízení zůstaly beze změny. Zkopírujte '
+                      'prosím hlášení níže a pošlete ho. Pak zkuste zápisy '
+                      'načíst; kdyby aplikace znovu spadla, otevřete ji '
+                      'bez zápisů.',
+                  report: _crash!,
+                  action: 'Načíst zápisy',
+                  onAction: _open,
+                  secondary: 'Otevřít bez zápisů',
+                  onSecondary: _openWithoutData,
+                )
+              : _error != null
               ? _Report(
                   title: 'Zápisník se nepodařilo otevřít',
                   text:
                       'Zápisy v zařízení zůstaly beze změny. Zkopírujte prosím '
                       'hlášení níže a pošlete ho.',
-                  report: '$_error\n$_stack',
+                  report: '$_error\n$_stack\n\nSestavení $_build',
                   action: 'Zkusit znovu',
                   onAction: _open,
-                )
-              : _previousLog != null
-              ? _Report(
-                  title: 'Při minulém použití nastala chyba',
-                  text:
-                      'Aplikace si ji zapsala. Zkopírujte prosím hlášení '
-                      'a pošlete ho, pomůže to chybu opravit.',
-                  report: _previousLog!,
-                  action: 'Pokračovat',
-                  onAction: () => setState(() => _previousLog = null),
                 )
               : const Center(child: CircularProgressIndicator()),
         ),
@@ -122,6 +153,8 @@ class _Report extends StatelessWidget {
     required this.report,
     required this.action,
     required this.onAction,
+    this.secondary,
+    this.onSecondary,
   });
 
   final String title;
@@ -129,6 +162,8 @@ class _Report extends StatelessWidget {
   final String report;
   final String action;
   final VoidCallback onAction;
+  final String? secondary;
+  final VoidCallback? onSecondary;
 
   @override
   Widget build(BuildContext context) {
@@ -165,6 +200,8 @@ class _Report extends StatelessWidget {
                 onPressed: () => Clipboard.setData(ClipboardData(text: report)),
               ),
               FilledButton(onPressed: onAction, child: Text(action)),
+              if (secondary != null)
+                TextButton(onPressed: onSecondary, child: Text(secondary!)),
             ],
           ),
         ],

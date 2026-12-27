@@ -15,6 +15,9 @@ abstract interface class StoreBackend {
   /// Připíše záznam do deníku chyb (jen v zařízení).
   Future<void> appendErrorLog(String text);
 
+  /// Krátký popis uložených dat (velikosti souborů) pro hlášení chyb.
+  Future<String> describe();
+
   /// Vrátí deník chyb od posledního přečtení a vyprázdní ho.
   Future<String?> takeErrorLog();
 

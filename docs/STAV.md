@@ -98,6 +98,14 @@ tahů pera jako dvou dlouhých řetězců do `shared_preferences` (DataStore).
   hlášení. Chyby za běhu se zapisují do `chyby.log` a ukážou se při
   dalším spuštění.
 
+Sestavení 17 padalo dál (systémové okno „pravidelně přestává fungovat“),
+tedy dřív, než se ukáže obrazovka Flutteru. Sestavení 18 proto přidává
+spouštěcí obrazovku bez Flutteru (`LaunchActivity`): když aplikace minule
+spadla, ukáže důvod podle Androidu (`ApplicationExitInfo`, u nativního
+pádu čitelné úseky z tombstone), zachycené výjimky z Javy/Kotlinu,
+model tabletu, verzi a velikosti uložených dat, s tlačítkem Zkopírovat.
+Verze v nastavení Androidu je teď `0.1.<číslo sestavení>`.
+
 ## Další krok
 
 1. **Majitel:** nainstalovat APK na tablet, projít Test pera s predikcí
