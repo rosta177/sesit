@@ -35,4 +35,8 @@ adb logcat -d > $OUT/logcat.txt
 grep -nE "FATAL|Fatal signal|AndroidRuntime|libc  |DEBUG   |crash|Abort" $OUT/logcat.txt | head -200 > $OUT/pady.txt || true
 cat $OUT/pid-*.txt
 cat $OUT/pady.txt | head -120
+if grep -q NEBEZI $OUT/pid-2-nove.txt $OUT/pid-3-nove-znovu.txt; then
+  echo "::error::Nové sestavení v emulátoru neběží"
+  exit 1
+fi
 exit 0

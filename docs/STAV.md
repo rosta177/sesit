@@ -106,6 +106,13 @@ pádu čitelné úseky z tombstone), zachycené výjimky z Javy/Kotlinu,
 model tabletu, verzi a velikosti uložených dat, s tlačítkem Zkopírovat.
 Verze v nastavení Androidu je teď `0.1.<číslo sestavení>`.
 
+**Příčina nalezena v emulátoru (job „Spuštění v emulátoru“):** release
+APK padalo už při startu na `Failed to create an instance of
+androidx.work.impl.WorkDatabase`. WorkManager (přibalený s ML Kit) hledá
+třídu Room `WorkDatabase_Impl` přes reflexi a R8 ji odstranil. Oprava:
+`android/app/proguard-rules.pro`. Emulátor teď spouští každé sestavení
+(čistá instalace i aktualizace ze sestavení 15) a když neběží, CI selže.
+
 ## Další krok
 
 1. **Majitel:** nainstalovat APK na tablet, projít Test pera s predikcí
