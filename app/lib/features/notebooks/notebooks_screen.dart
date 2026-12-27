@@ -29,7 +29,7 @@ class NotebooksScreen extends ConsumerWidget {
     final notebooks = ref.watch(notebooksProvider);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Zápisník'),
+        title: const Text('Sešit'),
         actions: [
           IconButton(
             tooltip: 'Hledat',

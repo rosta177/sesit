@@ -47,7 +47,7 @@ class _ZapisnikAppState extends State<ZapisnikApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
-      title: 'Zápisník',
+      title: 'Sešit',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorSchemeSeed: const Color(0xFF1E88E5),

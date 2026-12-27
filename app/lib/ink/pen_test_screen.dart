@@ -377,7 +377,7 @@ class _PenStats {
     String ms(double? v) =>
         v == null ? 'nezměřeno' : '${v.toStringAsFixed(1)} ms';
     return [
-      'Test pera, Zápisník prototyp',
+      'Test pera, Sešit prototyp',
       'Platforma: ${kIsWeb ? 'web' : defaultTargetPlatform.name}, '
           'obrazovka ${mq.size.width.round()}×${mq.size.height.round()} '
           '@${mq.devicePixelRatio.toStringAsFixed(2)}',

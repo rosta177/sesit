@@ -1,6 +1,6 @@
 {
-    "name": "Zápisník",
-    "short_name": "Zápisník",
+    "name": "Sešit",
+    "short_name": "Sešit",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#FFFFFF",

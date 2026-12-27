@@ -32,12 +32,12 @@ class LaunchActivity : Activity() {
       setPadding(pad, pad * 2, pad, pad)
     }
     layout.addView(TextView(this).apply {
-      text = "Zápisník minule spadl"
+      text = "Sešit minule spadl"
       textSize = 24f
     })
     layout.addView(TextView(this).apply {
       text = "Zápisy v tabletu zůstaly beze změny. Zkopírujte prosím hlášení " +
-          "a pošlete ho, pak zkuste Zápisník spustit."
+          "a pošlete ho, pak zkuste Sešit spustit."
       textSize = 16f
       setPadding(0, pad / 2, 0, pad)
     })
@@ -46,12 +46,12 @@ class LaunchActivity : Activity() {
       text = "Zkopírovat hlášení"
       setOnClickListener {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("Hlášení Zápisníku", report))
+        cm.setPrimaryClip(ClipData.newPlainText("Hlášení Sešitu", report))
         Toast.makeText(this@LaunchActivity, "Zkopírováno", Toast.LENGTH_SHORT).show()
       }
     })
     buttons.addView(Button(this).apply {
-      text = "Spustit Zápisník"
+      text = "Spustit Sešit"
       setOnClickListener { openApp() }
     })
     layout.addView(buttons)

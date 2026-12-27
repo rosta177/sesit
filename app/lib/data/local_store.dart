@@ -67,7 +67,7 @@ class LocalStore implements NotebookRepository, BlockRepository {
 
   Future<void> _seed() async {
     final nb = await createNotebook(
-      title: 'Vítejte v Zápisníku',
+      title: 'Vítejte v Sešitu',
       color: 0xFF1E88E5,
     );
     await createBlock(

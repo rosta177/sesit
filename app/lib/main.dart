@@ -117,7 +117,7 @@ class _StartupGateState extends State<StartupGate> {
         body: SafeArea(
           child: _crash != null
               ? _Report(
-                  title: 'Zápisník minule spadl',
+                  title: 'Sešit minule spadl',
                   text:
                       'Zápisy v zařízení zůstaly beze změny. Zkopírujte '
                       'prosím hlášení níže a pošlete ho. Pak zkuste zápisy '
@@ -131,7 +131,7 @@ class _StartupGateState extends State<StartupGate> {
                 )
               : _error != null
               ? _Report(
-                  title: 'Zápisník se nepodařilo otevřít',
+                  title: 'Sešit se nepodařilo otevřít',
                   text:
                       'Zápisy v zařízení zůstaly beze změny. Zkopírujte prosím '
                       'hlášení níže a pošlete ho.',
