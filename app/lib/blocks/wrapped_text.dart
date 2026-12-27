@@ -20,9 +20,11 @@ List<WrappedLine> layoutWrapped({
   double gap = 12,
   double minSegment = 80,
   double topPadding = 8,
+  double Function(String s)? measureWith,
 }) {
   final painter = TextPainter(textDirection: TextDirection.ltr, maxLines: 1);
   double measure(String s) {
+    if (measureWith != null) return measureWith(s);
     painter.text = TextSpan(text: s, style: style);
     painter.layout();
     return painter.width;

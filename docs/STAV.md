@@ -113,6 +113,23 @@ třídu Room `WorkDatabase_Impl` přes reflexi a R8 ji odstranil. Oprava:
 `android/app/proguard-rules.pro`. Emulátor teď spouští každé sestavení
 (čistá instalace i aktualizace ze sestavení 15) a když neběží, CI selže.
 
+## Přepis, tabulka, obtékání, export (27. 12.)
+
+- Přepis rukopisu nefungoval kvůli R8: plugin ML Kit se nezaregistroval
+  (`ComponentRegistrar` přejmenovaný). Pravidla v `proguard-rules.pro`,
+  emulátor teď píše perem a kontroluje „Rukopis: rozpoznáno“.
+- Pruh nad stránkou ukáže stahování modelu nebo chybu přepisu, zápisy
+  bez přepisu se při otevření zkusí převést znovu.
+- Strojový text obtéká fotky a tabulky (`blocks/wrapped_text.dart`),
+  při úpravě se ukáže obyčejné pole.
+- Tabulka: `ScaledBox` místo `Transform.scale` (zvětšená část nebrala
+  dotyk: poslední sloupec a tlačítka), pozadí v barvě papíru s volbou
+  krytí (`bg`), skrytí záhlaví (`hdr`), formáty buněk (`fmt`, podržet
+  buňku nebo nabídka sloupce), nápověda ke vzorcům.
+- Export do PDF (vektorový rukopis, písmo Noto Sans, A4) a Wordu (.docx
+  sestavený ručně: odstavce, tabulky, obrázky, přepis), sdílení přes
+  systémovou nabídku.
+
 ## Další krok
 
 1. **Majitel:** nainstalovat APK na tablet, projít Test pera s predikcí

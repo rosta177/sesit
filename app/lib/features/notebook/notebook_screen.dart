@@ -17,6 +17,8 @@ import '../../ink/handwriting.dart';
 import '../../ink/ink_controller.dart';
 import '../../ink/paper.dart';
 import '../../page/ink_clusters.dart';
+import '../../page/obstacles.dart';
+import '../../export/export_action.dart';
 import '../../page/page_layout.dart';
 import '../notebooks/notebook_dialog.dart';
 import 'pen_tools.dart';
@@ -431,6 +433,13 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
         ),
         actions: [
           IconButton(
+            tooltip: 'Exportovat do PDF nebo Wordu',
+            icon: const Icon(Icons.ios_share),
+            onPressed: blocks.value == null
+                ? null
+                : () => showExportSheet(context, ref, nb, blocks.value!),
+          ),
+          IconButton(
             tooltip: showTranscript ? 'Skrýt přepis' : 'Ukázat přepis',
             isSelected: showTranscript,
             icon: const Icon(Icons.subtitles_off_outlined),
@@ -529,25 +538,10 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
           box.maxHeight / _scale,
         ].reduce((a, b) => a > b ? a : b);
 
-        // Obrázky a tabulky, které strojový text obtéká.
-        final obstacles = <Rect>[
-          for (final b in blocks)
-            if (b.type == BlockType.photo)
-              Rect.fromLTWH(
-                (b.data['x'] as num).toDouble(),
-                (b.data['y'] as num).toDouble(),
-                ((b.data['w'] as num?)?.toDouble() ?? 400) *
-                    (b.id == _pinchImageId ? _pinchImageScale : 1),
-                ((b.data['h'] as num?)?.toDouble() ?? 300) *
-                    (b.id == _pinchImageId ? _pinchImageScale : 1),
-              )
-            else if (b.type == BlockType.table)
-              Offset(
-                    (b.data['x'] as num).toDouble(),
-                    (b.data['y'] as num).toDouble(),
-                  ) &
-                  TableBlockView.sizeOf(b) * PageLayout.tableScale,
-        ];
+        final obstacles = obstacleRects(
+          blocks,
+          scaleOf: (b) => b.id == _pinchImageId ? _pinchImageScale : 1,
+        );
         final items = <Widget>[];
         for (final b in blocks) {
           if (b.type == BlockType.drawing) continue;
@@ -562,11 +556,7 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
                 block: b,
                 fontSize: PageLayout.textSize,
                 width: textW,
-                obstacles: [
-                  for (final o in obstacles)
-                    if (o.right > x && o.left < x + textW && o.bottom > y)
-                      o.shift(Offset(-x, -y)),
-                ],
+                obstacles: obstaclesFor(obstacles, x, y, textW),
                 autofocus: b.id == _focusTextId,
                 onChanged: (d) => repo.updateBlockData(b.id, d),
                 onEmptyBlur: () => repo.deleteBlock(b.id),
