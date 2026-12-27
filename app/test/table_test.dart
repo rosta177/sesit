@@ -41,4 +41,49 @@ void main() {
     expect(saved?['rows'], 4);
     expect(find.text('4'), findsOneWidget, reason: 'záhlaví nového řádku');
   });
+
+  testWidgets('formát buňky a skrytí záhlaví', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var block = Block(
+      id: 't',
+      notebookId: 'n',
+      type: BlockType.table,
+      order: 'a0',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      data: const {
+        'rows': 2,
+        'cols': 2,
+        'cells': {'A1': '1234,5'},
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => TableBlockView(
+              block: block,
+              onChanged: (d) => setState(() => block = block.copyWith(data: d)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.longPress(find.text('1234,5').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kč'));
+    await tester.pumpAndSettle();
+    expect(find.text('1\u00a0234,50 Kč'), findsOneWidget);
+    expect(block.data['fmt'], isNotEmpty);
+    Navigator.of(tester.element(find.text('Kč'))).pop();
+    await tester.pumpAndSettle();
+
+    expect(find.text('A'), findsOneWidget);
+    await tester.tap(find.text('Skrýt záhlaví'));
+    await tester.pumpAndSettle();
+    expect(find.text('A'), findsNothing);
+    expect(find.text('Ukázat záhlaví'), findsOneWidget);
+  });
 }

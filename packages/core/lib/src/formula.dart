@@ -381,13 +381,13 @@ List<List<String>>? parseTable(String text) {
 ///
 /// [col] nebo [row] je index, kde se vkládá (`delta` = 1) nebo maže
 /// (`delta` = -1). Odkazy uvnitř vzorců se zatím neposouvají.
-Map<String, String> shiftCells(
-  Map<String, String> cells, {
+Map<String, T> shiftCells<T>(
+  Map<String, T> cells, {
   int? col,
   int? row,
   required int delta,
 }) {
-  final out = <String, String>{};
+  final out = <String, T>{};
   cells.forEach((addr, value) {
     final p = parseAddress(addr);
     if (p == null) return;

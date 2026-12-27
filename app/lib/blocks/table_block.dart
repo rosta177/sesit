@@ -2,6 +2,8 @@ import 'package:core/core.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'cell_format_sheet.dart';
+
 /// Blok tabulky: buňky s textem, čísly a vzorci (začínají `=`).
 ///
 /// Data bloku: `rows`, `cols` a `cells` (adresa → obsah, jak ho uživatel
@@ -24,14 +26,15 @@ class TableBlockView extends StatefulWidget {
   static double opacityOf(Block b) =>
       ((b.data['bg'] as num?)?.toDouble() ?? 1).clamp(0.0, 1.0);
 
+  /// Ukazovat písmena sloupců a čísla řádků? V datech `hdr`.
+  static bool headersOf(Block b) => b.data['hdr'] != false;
+
   /// Velikost tabulky (bez měřítka stránky), i s tlačítky pod ní.
   static Size sizeOf(Block b) {
     final rows = (b.data['rows'] as num?)?.toInt() ?? 3;
     final cols = (b.data['cols'] as num?)?.toInt() ?? 3;
-    return Size(
-      headerSize + cols * cellWidth,
-      headerSize * 0.75 + rows * cellHeight + 40,
-    );
+    final hs = headersOf(b) ? headerSize : 0.0;
+    return Size(hs + cols * cellWidth, hs * 0.75 + rows * cellHeight + 40);
   }
 
   static const double cellWidth = 110;
@@ -53,6 +56,7 @@ class _TableBlockViewState extends State<TableBlockView> {
   late int _rows;
   late int _cols;
   late Map<String, String> _cells;
+  late Map<String, CellFormat> _fmt;
   late Sheet _sheet;
 
   @override
@@ -71,6 +75,12 @@ class _TableBlockViewState extends State<TableBlockView> {
     final d = widget.block.data;
     _rows = (d['rows'] as num?)?.toInt() ?? 3;
     _cols = (d['cols'] as num?)?.toInt() ?? 3;
+    _fmt = {
+      for (final e in ((d['fmt'] as Map?) ?? const {}).entries)
+        e.key as String: CellFormat.fromJson(
+          (e.value as Map).cast<String, Object?>(),
+        ),
+    };
     _cells = {
       for (final e in ((d['cells'] as Map?) ?? const {}).entries)
         e.key as String: e.value as String,
@@ -86,6 +96,10 @@ class _TableBlockViewState extends State<TableBlockView> {
       'rows': _rows,
       'cols': _cols,
       'cells': Map<String, String>.of(_cells),
+      'fmt': {
+        for (final e in _fmt.entries)
+          if (!e.value.isDefault) e.key: e.value.toJson(),
+      },
     });
   }
 
@@ -99,8 +113,57 @@ class _TableBlockViewState extends State<TableBlockView> {
     _commit();
   }
 
+  /// Formát vybraných buněk; změny se projeví hned.
+  Future<void> _editFormat(List<String> addrs, String title) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => CellFormatSheet(
+        title: title,
+        initial: _fmt[addrs.first] ?? const CellFormat(),
+        onChanged: (f) {
+          for (final a in addrs) {
+            _fmt[a] = f;
+          }
+          _commit();
+        },
+      ),
+    );
+  }
+
+  void _showFormulaHelp() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Vzorce v tabulce'),
+        content: const SingleChildScrollView(
+          child: Text(
+            'Vzorec začíná rovnítkem, třeba =A1+B1 nebo =A1*2.\n\n'
+            'Funkce:\n'
+            '=SUMA(A1:A5) součet\n'
+            '=PRŮMĚR(A1:A5) průměr\n'
+            '=MIN(A1:A5), =MAX(A1:A5)\n'
+            '=POČET(A1:A5) počet čísel\n\n'
+            'Oddělovač je středník, desetinná čárka jako v Excelu. '
+            'Fungují i anglické názvy (SUM, AVERAGE, COUNT).\n\n'
+            'Formát čísla, tučné písmo, zarovnání a barvu nastavíte '
+            'dlouhým podržením buňky, pro celý sloupec v nabídce jeho '
+            'písmene.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Rozumím'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _insertCol(int at) {
     _cells = shiftCells(_cells, col: at, delta: 1);
+    _fmt = shiftCells(_fmt, col: at, delta: 1);
     _cols++;
     _commit();
   }
@@ -108,12 +171,14 @@ class _TableBlockViewState extends State<TableBlockView> {
   void _deleteCol(int at) {
     if (_cols <= 1) return;
     _cells = shiftCells(_cells, col: at, delta: -1);
+    _fmt = shiftCells(_fmt, col: at, delta: -1);
     _cols--;
     _commit();
   }
 
   void _insertRow(int at) {
     _cells = shiftCells(_cells, row: at, delta: 1);
+    _fmt = shiftCells(_fmt, row: at, delta: 1);
     _rows++;
     _commit();
   }
@@ -121,6 +186,7 @@ class _TableBlockViewState extends State<TableBlockView> {
   void _deleteRow(int at) {
     if (_rows <= 1) return;
     _cells = shiftCells(_cells, row: at, delta: -1);
+    _fmt = shiftCells(_fmt, row: at, delta: -1);
     _rows--;
     _commit();
   }
@@ -153,6 +219,7 @@ class _TableBlockViewState extends State<TableBlockView> {
   Widget build(BuildContext context) {
     const w = TableBlockView.cellWidth, h = TableBlockView.cellHeight;
     const hs = TableBlockView.headerSize;
+    final showHeaders = TableBlockView.headersOf(widget.block);
     final border = BorderSide(color: Colors.black.withValues(alpha: 0.15));
     final headerStyle = Theme.of(context).textTheme.labelSmall
         ?.copyWith(color: Colors.black54);
@@ -194,77 +261,90 @@ class _TableBlockViewState extends State<TableBlockView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: hs,
-                      height: hs * 0.75,
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.04),
-                        border: Border(right: border, bottom: border),
+                if (showHeaders)
+                  Row(
+                    children: [
+                      Container(
+                        width: hs,
+                        height: hs * 0.75,
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.04),
+                          border: Border(right: border, bottom: border),
+                        ),
                       ),
-                    ),
-                    for (var c = 0; c < _cols; c++)
-                      header(
-                        columnName(c),
-                        w,
-                        hs * 0.75,
-                        const [
-                          PopupMenuItem(
-                            value: 'left',
-                            child: Text('Vložit sloupec vlevo'),
-                          ),
-                          PopupMenuItem(
-                            value: 'right',
-                            child: Text('Vložit sloupec vpravo'),
-                          ),
-                          PopupMenuItem(
-                            value: 'del',
-                            child: Text('Smazat sloupec'),
-                          ),
-                        ],
-                        (v) => switch (v) {
-                          'left' => _insertCol(c),
-                          'right' => _insertCol(c + 1),
-                          _ => _deleteCol(c),
-                        },
-                      ),
-                  ],
-                ),
+                      for (var c = 0; c < _cols; c++)
+                        header(
+                          columnName(c),
+                          w,
+                          hs * 0.75,
+                          const [
+                            PopupMenuItem(
+                              value: 'left',
+                              child: Text('Vložit sloupec vlevo'),
+                            ),
+                            PopupMenuItem(
+                              value: 'right',
+                              child: Text('Vložit sloupec vpravo'),
+                            ),
+                            PopupMenuItem(
+                              value: 'del',
+                              child: Text('Smazat sloupec'),
+                            ),
+                            PopupMenuItem(
+                              value: 'fmt',
+                              child: Text('Formát sloupce…'),
+                            ),
+                          ],
+                          (v) => switch (v) {
+                            'left' => _insertCol(c),
+                            'right' => _insertCol(c + 1),
+                            'fmt' => _editFormat([
+                              for (var r = 0; r < _rows; r++) cellAddress(c, r),
+                            ], 'Formát sloupce ${columnName(c)}'),
+                            _ => _deleteCol(c),
+                          },
+                        ),
+                    ],
+                  ),
                 for (var r = 0; r < _rows; r++)
                   Row(
                     children: [
-                      header(
-                        '${r + 1}',
-                        hs,
-                        h,
-                        const [
-                          PopupMenuItem(
-                            value: 'above',
-                            child: Text('Vložit řádek nad'),
-                          ),
-                          PopupMenuItem(
-                            value: 'below',
-                            child: Text('Vložit řádek pod'),
-                          ),
-                          PopupMenuItem(
-                            value: 'del',
-                            child: Text('Smazat řádek'),
-                          ),
-                        ],
-                        (v) => switch (v) {
-                          'above' => _insertRow(r),
-                          'below' => _insertRow(r + 1),
-                          _ => _deleteRow(r),
-                        },
-                      ),
+                      if (showHeaders)
+                        header(
+                          '${r + 1}',
+                          hs,
+                          h,
+                          const [
+                            PopupMenuItem(
+                              value: 'above',
+                              child: Text('Vložit řádek nad'),
+                            ),
+                            PopupMenuItem(
+                              value: 'below',
+                              child: Text('Vložit řádek pod'),
+                            ),
+                            PopupMenuItem(
+                              value: 'del',
+                              child: Text('Smazat řádek'),
+                            ),
+                          ],
+                          (v) => switch (v) {
+                            'above' => _insertRow(r),
+                            'below' => _insertRow(r + 1),
+                            _ => _deleteRow(r),
+                          },
+                        ),
                       for (var c = 0; c < _cols; c++)
                         _TableCell(
                           key: ValueKey('${cellAddress(c, r)}:$_rows:$_cols'),
                           raw: _cells[cellAddress(c, r)] ?? '',
                           value: _sheet.valueOf(cellAddress(c, r)),
                           border: border,
+                          format: _fmt[cellAddress(c, r)] ?? const CellFormat(),
                           onCommit: (v) => _setCell(cellAddress(c, r), v),
+                          onFormat: () => _editFormat([
+                            cellAddress(c, r),
+                          ], 'Formát buňky ${cellAddress(c, r)}'),
                         ),
                     ],
                   ),
@@ -275,6 +355,23 @@ class _TableBlockViewState extends State<TableBlockView> {
         Wrap(
           spacing: 4,
           children: [
+            TextButton.icon(
+              onPressed: () =>
+                  widget.onChanged({...widget.block.data, 'hdr': !showHeaders}),
+              icon: Icon(
+                showHeaders ? Icons.grid_off : Icons.grid_on,
+                size: 18,
+              ),
+              label: Text(showHeaders ? 'Skrýt záhlaví' : 'Ukázat záhlaví'),
+            ),
+            TextButton.icon(
+              onPressed: _showFormulaHelp,
+              icon: const Text(
+                'ƒx',
+                style: TextStyle(fontStyle: FontStyle.italic, fontSize: 16),
+              ),
+              label: const Text('Vzorce'),
+            ),
             TextButton.icon(
               onPressed: () => _insertRow(_rows),
               icon: const Icon(Icons.add, size: 18),
@@ -340,12 +437,16 @@ class _TableCell extends StatefulWidget {
     required this.value,
     required this.border,
     required this.onCommit,
+    required this.format,
+    required this.onFormat,
   });
 
   final String raw;
   final CellValue value;
   final BorderSide border;
   final void Function(String value) onCommit;
+  final CellFormat format;
+  final VoidCallback onFormat;
 
   @override
   State<_TableCell> createState() => _TableCellState();
@@ -391,61 +492,84 @@ class _TableCellState extends State<_TableCell> {
     final isNumber = v is NumberValue;
     final isError = v is ErrorValue;
     final isFormula = widget.raw.trim().startsWith('=');
-    return Container(
-      width: TableBlockView.cellWidth,
-      height: TableBlockView.cellHeight,
-      decoration: BoxDecoration(
-        color: editing
-            ? const Color(0x141E88E5)
-            : isFormula
-            ? const Color(0x0A43A047)
-            : null,
-        border: Border(right: widget.border, bottom: widget.border),
-      ),
-      child: Stack(
-        children: [
-          // Výsledek je vidět, když se buňka neupravuje.
-          if (!editing)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Align(
-                    alignment: isNumber
-                        ? Alignment.centerRight
-                        : Alignment.centerLeft,
-                    child: Text(
-                      v.display,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: isError ? Colors.red.shade700 : null,
+    final f = widget.format;
+    final alignment = switch (f.align) {
+      CellAlign.left => Alignment.centerLeft,
+      CellAlign.center => Alignment.center,
+      CellAlign.right => Alignment.centerRight,
+      CellAlign.auto => isNumber ? Alignment.centerRight : Alignment.centerLeft,
+    };
+    return GestureDetector(
+      child: Container(
+        width: TableBlockView.cellWidth,
+        height: TableBlockView.cellHeight,
+        decoration: BoxDecoration(
+          color: editing
+              ? const Color(0x141E88E5)
+              : f.fill != null
+              ? Color(f.fill!)
+              : isFormula
+              ? const Color(0x0A43A047)
+              : null,
+          border: Border(right: widget.border, bottom: widget.border),
+        ),
+        child: Stack(
+          children: [
+            // Výsledek je vidět, když se buňka neupravuje.
+            if (!editing)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Align(
+                      alignment: alignment,
+                      child: Text(
+                        f.display(v),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: isError
+                              ? Colors.red.shade700
+                              : f.color != null
+                              ? Color(f.color!)
+                              : null,
+                          fontWeight: f.bold ? FontWeight.bold : null,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          Opacity(
-            opacity: editing ? 1 : 0,
-            child: TextField(
-              controller: _controller,
-              focusNode: _focus,
-              stylusHandwritingEnabled: false,
-              textInputAction: TextInputAction.next,
-              onSubmitted: (_) => _focus.unfocus(),
-              onTapOutside: (_) => _focus.unfocus(),
-              decoration: const InputDecoration(
-                border: InputBorder.none,
-                isCollapsed: true,
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: 6,
-                  vertical: 11,
+            Opacity(
+              opacity: editing ? 1 : 0,
+              child: TextField(
+                controller: _controller,
+                focusNode: _focus,
+                stylusHandwritingEnabled: false,
+                textInputAction: TextInputAction.next,
+                onSubmitted: (_) => _focus.unfocus(),
+                onTapOutside: (_) => _focus.unfocus(),
+                decoration: const InputDecoration(
+                  border: InputBorder.none,
+                  isCollapsed: true,
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 11,
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+            // Mimo úpravu: klepnutí začne psát, podržení otevře formát.
+            if (!editing)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _focus.requestFocus,
+                  onLongPress: widget.onFormat,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
