@@ -2,31 +2,28 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:core/core.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import 'repositories.dart';
+import 'store_backend.dart';
 
 /// Úložiště v zařízení pro prototyp, dokud není připojený Firebase.
 ///
 /// Drží všechna data v paměti a s krátkým zpožděním je ukládá jako JSON
-/// do `shared_preferences` (Android, iOS i web). Implementuje stejná
+/// (soubory v zařízení, na webu úložiště prohlížeče). Implementuje stejná
 /// rozhraní, jaká později splní Firestore.
 class LocalStore implements NotebookRepository, BlockRepository {
-  LocalStore._(this._prefs);
+  LocalStore._(this._backend);
 
-  static const _notebooksKey = 'zapisnik.notebooks.v1';
-  static const _blocksKey = 'zapisnik.blocks.v1';
-
-  final SharedPreferencesAsync? _prefs;
+  final StoreBackend? _backend;
   final _uuid = const Uuid();
   final Map<String, Notebook> _notebooks = {};
   final Map<String, Block> _blocks = {};
   final _changes = StreamController<void>.broadcast();
   Timer? _saveTimer;
 
-  static Future<LocalStore> open({SharedPreferencesAsync? prefs}) async {
-    final store = LocalStore._(prefs ?? SharedPreferencesAsync());
+  static Future<LocalStore> open({StoreBackend? backend}) async {
+    final store = LocalStore._(backend ?? StoreBackend());
     await store._load();
     return store;
   }
@@ -34,24 +31,39 @@ class LocalStore implements NotebookRepository, BlockRepository {
   /// Úložiště jen v paměti, pro testy.
   static LocalStore inMemory() => LocalStore._(null);
 
+  /// Bloky, které se nepodařilo načíst. Zůstávají v uloženém JSON beze
+  /// změny, aby se nic neztratilo.
+  final List<Object?> _unreadable = [];
+  int get unreadableCount => _unreadable.length;
+
   Future<void> _load() async {
-    final prefs = _prefs!;
-    final n = await prefs.getString(_notebooksKey);
-    final b = await prefs.getString(_blocksKey);
-    if (n != null) {
-      for (final j in (jsonDecode(n) as List).cast<Map<String, Object?>>()) {
-        final nb = Notebook.fromJson(j);
+    final stored = await _backend!.read();
+    if (stored == null) {
+      await _seed();
+      return;
+    }
+    for (final j in jsonDecode(stored.notebooks) as List) {
+      try {
+        final nb = Notebook.fromJson((j as Map).cast<String, Object?>());
         _notebooks[nb.id] = nb;
+      } catch (_) {
+        _unreadableNotebooks.add(j);
       }
     }
-    if (b != null) {
-      for (final j in (jsonDecode(b) as List).cast<Map<String, Object?>>()) {
-        final bl = Block.fromJson(j);
-        _blocks[bl.id] = bl;
+    final b = stored.blocks;
+    if (b != null && b.isNotEmpty) {
+      for (final j in jsonDecode(b) as List) {
+        try {
+          final bl = Block.fromJson((j as Map).cast<String, Object?>());
+          _blocks[bl.id] = bl;
+        } catch (_) {
+          _unreadable.add(j);
+        }
       }
     }
-    if (n == null) await _seed();
   }
+
+  final List<Object?> _unreadableNotebooks = [];
 
   Future<void> _seed() async {
     final nb = await createNotebook(
@@ -76,21 +88,25 @@ class LocalStore implements NotebookRepository, BlockRepository {
 
   void _changed() {
     _changes.add(null);
-    if (_prefs == null) return;
+    if (_backend == null) return;
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 500), _save);
   }
 
   Future<void> _save() async {
-    final prefs = _prefs;
-    if (prefs == null) return;
-    await prefs.setString(
-      _notebooksKey,
-      jsonEncode([for (final n in _notebooks.values) n.toJson()]),
-    );
-    await prefs.setString(
-      _blocksKey,
-      jsonEncode([for (final b in _blocks.values) b.toJson()]),
+    final backend = _backend;
+    if (backend == null) return;
+    await backend.write(
+      StoredData(
+        jsonEncode([
+          for (final n in _notebooks.values) n.toJson(),
+          ..._unreadableNotebooks,
+        ]),
+        jsonEncode([
+          for (final b in _blocks.values) b.toJson(),
+          ..._unreadable,
+        ]),
+      ),
     );
   }
 

@@ -83,6 +83,21 @@ s pevnou šířkou 1000 jednotek (na obrazovce se zvětší na šířku okna).
   Počítač: stránka max. v původní velikosti, uprostřed okna.
 - Omezení: kresba přes fotku se s fotkou nepřesouvá.
 
+## Pád při spuštění na tabletu (27. 12.)
+
+Sestavení 15 se na tabletu jednou zavřelo a pak už nešlo otevřít. Bez
+výpisu z tabletu příčina není jistá; nejpravděpodobnější je ukládání všech
+tahů pera jako dvou dlouhých řetězců do `shared_preferences` (DataStore).
+
+- Data jsou teď ve dvou souborech `zapisnik/sesity.json` a `bloky.json`
+  ve složce aplikace, zápis přes dočasný soubor a přejmenování.
+- Při prvním spuštění se stará data přečtou přímo ze souboru DataStore
+  (bez pluginu), uloží se kopie `zaloha-*.json` a staré záznamy zůstanou.
+- Nečitelný sešit nebo blok se přeskočí, ale v souboru zůstane.
+- Když se načtení nepovede, aplikace ukáže chybu s tlačítkem Zkopírovat
+  hlášení. Chyby za běhu se zapisují do `chyby.log` a ukážou se při
+  dalším spuštění.
+
 ## Další krok
 
 1. **Majitel:** nainstalovat APK na tablet, projít Test pera s predikcí
