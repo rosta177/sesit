@@ -91,4 +91,25 @@ void main() {
     expect(saved, hasLength(2));
     expect(saved.last, equals({'rozbity': true}));
   });
+
+  test('velká tabulka se uloží a po novém otevření je celá', () async {
+    final backend = _MemoryBackend(null);
+    final store = await LocalStore.open(backend: backend);
+    final nb = (await store.watchNotebooks().first).first;
+    final cells = <String, String>{
+      for (var r = 0; r < 200; r++)
+        for (var c = 0; c < 5; c++) cellAddress(c, r): 'r$r c$c, text',
+    };
+    final b = await store.createBlock(
+      notebookId: nb.id,
+      type: BlockType.table,
+      data: {'x': 24.0, 'y': 400.0, 'rows': 200, 'cols': 5, 'cells': cells},
+    );
+    await store.flush();
+    final again = await LocalStore.open(backend: backend);
+    final blocks = await again.watchBlocks(nb.id).first;
+    final t = blocks.firstWhere((x) => x.id == b.id);
+    expect((t.data['cells'] as Map).length, 1000);
+    expect(blocks.length, 2, reason: 'uvítací text zůstal');
+  });
 }

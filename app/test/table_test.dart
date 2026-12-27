@@ -86,4 +86,45 @@ void main() {
     expect(find.text('A'), findsNothing);
     expect(find.text('Ukázat záhlaví'), findsOneWidget);
   });
+
+  testWidgets('do buňky jde psát i v posledním sloupci', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var block = Block(
+      id: 't',
+      notebookId: 'n',
+      type: BlockType.table,
+      order: 'a0',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      data: const {
+        'rows': 2,
+        'cols': 3,
+        'cells': {'C2': 'x'},
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => TableBlockView(
+              block: block,
+              onChanged: (d) => setState(() => block = block.copyWith(data: d)),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(TextField), findsNothing, reason: 'pole jen při úpravě');
+    await tester.tap(find.text('x'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '=2+3');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    expect((block.data['cells'] as Map)['C2'], '=2+3');
+    expect(find.text('5'), findsOneWidget);
+  });
 }

@@ -130,6 +130,20 @@ třídu Room `WorkDatabase_Impl` přes reflexi a R8 ji odstranil. Oprava:
   sestavený ručně: odstavce, tabulky, obrázky, přepis), sdílení přes
   systémovou nabídku.
 
+## Vložení velké tabulky (28. 12.)
+
+- Vložení textu bez tabulátorů dělilo každý řádek podle čárek; teď se
+  středník/čárka berou jen, když jich je na všech řádcích stejně, jinak
+  jeden sloupec. Počet sloupců podle nejdelšího řádku.
+- Nad 50 řádků nebo 12 sloupců se aplikace zeptá, po vložení jde
+  „Vrátit“ v pruhu dole.
+- Buňka má pole pro psaní jen při úpravě (dřív stovky skrytých polí
+  zpomalovaly stránku i psaní perem).
+- Pero na záhlaví a liště tabulky klepe místo kreslení
+  (`InkController.blockedAt`).
+- Zápisy rukou se spojují jen v okolí ±100 vodorovně, aby se kresba
+  nemíchala do přepisu textu.
+
 ## Další krok
 
 1. **Majitel:** nainstalovat APK na tablet, projít Test pera s predikcí

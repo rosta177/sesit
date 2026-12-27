@@ -205,16 +205,53 @@ class _TableBlockViewState extends State<TableBlockView> {
       );
       return;
     }
+    final rows = table.length;
+    final cols = table.fold(1, (m, r) => r.length > m ? r.length : m);
+    if (rows > 50 || cols > 12) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Vložit velkou tabulku?'),
+          content: Text(
+            'Ve schránce je $rows řádků a $cols sloupců. '
+            'Tabulka bude na stránce hodně velká.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Zrušit'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Vložit'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    final before = Map<String, Object?>.of(widget.block.data);
     _cells = {};
-    for (var r = 0; r < table.length; r++) {
+    _fmt = {};
+    for (var r = 0; r < rows; r++) {
       for (var c = 0; c < table[r].length; c++) {
         final v = table[r][c].trim();
         if (v.isNotEmpty) _cells[cellAddress(c, r)] = v;
       }
     }
-    _rows = table.length;
-    _cols = table.first.length;
+    _rows = rows;
+    _cols = cols;
     _commit();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Vloženo $rows × $cols.'),
+        duration: const Duration(seconds: 8),
+        action: SnackBarAction(
+          label: 'Vrátit',
+          onPressed: () => widget.onChanged(before),
+        ),
+      ),
+    );
   }
 
   @override
@@ -458,6 +495,17 @@ class _TableCellState extends State<_TableCell> {
   late final _controller = TextEditingController(text: widget.raw);
   final _focus = FocusNode();
 
+  /// Pole pro psaní se vytvoří jen u upravované buňky; velká tabulka by
+  /// se stovkami polí zpomalila celou stránku i psaní perem.
+  bool _editing = false;
+
+  void _startEditing() {
+    setState(() => _editing = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -469,6 +517,7 @@ class _TableCellState extends State<_TableCell> {
         );
       } else {
         widget.onCommit(_controller.text);
+        _editing = false;
       }
       setState(() {});
     });
@@ -490,7 +539,7 @@ class _TableCellState extends State<_TableCell> {
   @override
   Widget build(BuildContext context) {
     final v = widget.value;
-    final editing = _focus.hasFocus;
+    final editing = _editing || _focus.hasFocus;
     final isNumber = v is NumberValue;
     final isError = v is ErrorValue;
     final isFormula = widget.raw.trim().startsWith('=');
@@ -542,9 +591,8 @@ class _TableCellState extends State<_TableCell> {
                   ),
                 ),
               ),
-            Opacity(
-              opacity: editing ? 1 : 0,
-              child: TextField(
+            if (editing)
+              TextField(
                 controller: _controller,
                 focusNode: _focus,
                 stylusHandwritingEnabled: false,
@@ -560,13 +608,12 @@ class _TableCellState extends State<_TableCell> {
                   ),
                 ),
               ),
-            ),
             // Mimo úpravu: klepnutí začne psát, podržení otevře formát.
             if (!editing)
               Positioned.fill(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: _focus.requestFocus,
+                  onTap: _startEditing,
                   onLongPress: widget.onFormat,
                 ),
               ),

@@ -205,7 +205,13 @@ class InkController {
   };
 
   /// Má tato událost kreslit? Pero a myš vždy, prst jen když je povolený.
+  /// Místa, kde pero nekreslí, ale klepe (tlačítka tabulky).
+  bool Function(ui.Offset p)? blockedAt;
+
   bool accepts(PointerEvent e) {
+    if (e is PointerDownEvent && (blockedAt?.call(e.localPosition) ?? false)) {
+      return false;
+    }
     switch (e.kind) {
       case PointerDeviceKind.stylus:
       case PointerDeviceKind.invertedStylus:

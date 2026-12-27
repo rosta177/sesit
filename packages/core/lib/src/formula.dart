@@ -362,16 +362,36 @@ class _Parser {
 List<List<String>>? parseTable(String text) {
   final t = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trimRight();
   if (t.isEmpty) return null;
-  final firstLine = t.split('\n').first;
+  // Oddělovač: tabulátor (Excel, Google Tabulky), jinak středník nebo
+  // čárka, ale jen když je na všech řádcích stejně (CSV). Obyčejný text
+  // s čárkami se vloží jako jeden sloupec, řádek pod řádek.
+  final lines = t.split('\n').where((l) => l.trim().isNotEmpty).toList();
+  int countOutsideQuotes(String l, String sep) {
+    var n = 0;
+    var quoted = false;
+    for (var i = 0; i < l.length; i++) {
+      if (l[i] == '"') quoted = !quoted;
+      if (!quoted && l[i] == sep) n++;
+    }
+    return n;
+  }
+
+  bool consistent(String sep) {
+    final counts = lines.map((l) => countOutsideQuotes(l, sep)).toSet();
+    return counts.length == 1 && counts.first > 0;
+  }
+
   final String sep;
-  if (firstLine.contains('\t')) {
+  if (t.contains('\t')) {
     sep = '\t';
-  } else if (firstLine.contains(';')) {
+  } else if (consistent(';')) {
     sep = ';';
-  } else if (firstLine.contains(',')) {
+  } else if (consistent(',')) {
     sep = ',';
   } else {
-    return null;
+    return [
+      for (final l in t.split('\n')) [l],
+    ];
   }
   final rows = <List<String>>[];
   var row = <String>[];

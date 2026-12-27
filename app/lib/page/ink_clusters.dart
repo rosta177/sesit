@@ -98,12 +98,14 @@ class InkClusters {
       if (t.difference(c.lastTouched) > joinWindow) continue;
       final b = c.bounds;
       if (b == null || itemBounds == null) continue;
-      // Blízko = do 3 řádků pod zápisem nebo vedle něj.
+      // Blízko = na dalším řádku pod zápisem nebo hned vedle něj (mezera
+      // mezi slovy). Kresba o kus dál je samostatný zápis, aby se její
+      // tahy nepletly do přepisu textu.
       final zone = Rect.fromLTRB(
-        b.left - 400,
-        b.top - 80,
-        b.right + 400,
-        b.bottom + 120,
+        b.left - 100,
+        b.top - 60,
+        b.right + 100,
+        b.bottom + 90,
       );
       if (!zone.overlaps(itemBounds)) continue;
       if (best == null || c.lastTouched.isAfter(best.lastTouched)) best = c;

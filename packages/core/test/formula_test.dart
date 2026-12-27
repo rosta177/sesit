@@ -77,7 +77,22 @@ void main() {
       ['jméno', 'cena'],
       ['Šroub; M8', '12,5'],
     ]);
-    expect(parseTable('jen text'), isNull);
+    expect(parseTable('jen text'), [
+      ['jen text'],
+    ]);
+    // Text s čárkami, které nejsou na každém řádku stejně: jeden sloupec.
+    expect(
+      parseTable('27. 12.: CRASH, stav 0, crash\njava.lang.Runtime\n  at x'),
+      [
+        ['27. 12.: CRASH, stav 0, crash'],
+        ['java.lang.Runtime'],
+        ['  at x'],
+      ],
+    );
+    expect(parseTable('a,b\n1,2'), [
+      ['a', 'b'],
+      ['1', '2'],
+    ]);
     expect(parseTable('a\tb\tc\n1'), [
       ['a', 'b', 'c'],
       ['1', '', ''],

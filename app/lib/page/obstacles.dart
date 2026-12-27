@@ -29,3 +29,23 @@ List<Rect> obstaclesFor(List<Rect> all, double x, double y, double w) => [
   for (final o in all)
     if (o.right > x && o.left < x + w && o.bottom > y) o.shift(Offset(-x, -y)),
 ];
+
+/// Části tabulky s tlačítky (záhlaví a lišta pod ní) na stránce.
+List<Rect> tableControlRects(Block b) {
+  const k = PageLayout.tableScale;
+  final x = (b.data['x'] as num).toDouble();
+  final y = (b.data['y'] as num).toDouble();
+  final size = TableBlockView.sizeOf(b) * k;
+  final gridBottom = y + size.height - 40 * k;
+  final out = [
+    // Lišta s tlačítky, i když se zalomí na dva řádky.
+    Rect.fromLTWH(x, gridBottom, (size.width).clamp(560.0, 2000.0), 100 * k),
+  ];
+  if (TableBlockView.headersOf(b)) {
+    const hs = TableBlockView.headerSize * k;
+    out
+      ..add(Rect.fromLTWH(x, y, size.width, hs * 0.75))
+      ..add(Rect.fromLTWH(x, y, hs, size.height - 40 * k));
+  }
+  return out;
+}

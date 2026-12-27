@@ -82,4 +82,27 @@ void main() {
     ink.deleteSelection();
     expect(ink.strokes, hasLength(1));
   });
+
+  test('pero na tlačítku tabulky nekreslí', () {
+    final c = InkController()
+      ..blockedAt = (p) => p.dy > 100 && p.dy < 150;
+    expect(
+      c.accepts(
+        const PointerDownEvent(
+          kind: PointerDeviceKind.stylus,
+          position: Offset(10, 120),
+        ),
+      ),
+      isFalse,
+    );
+    expect(
+      c.accepts(
+        const PointerDownEvent(
+          kind: PointerDeviceKind.stylus,
+          position: Offset(10, 300),
+        ),
+      ),
+      isTrue,
+    );
+  });
 }

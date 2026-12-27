@@ -538,6 +538,13 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
           box.maxHeight / _scale,
         ].reduce((a, b) => a > b ? a : b);
 
+        // Tlačítka a záhlaví tabulek berou klepnutí i perem.
+        final controls = <Rect>[
+          for (final b in blocks)
+            if (b.type == BlockType.table && isPlaced(b))
+              ...tableControlRects(b),
+        ];
+        _ink.blockedAt = (p) => controls.any((r) => r.contains(p));
         final obstacles = obstacleRects(
           blocks,
           scaleOf: (b) => b.id == _pinchImageId ? _pinchImageScale : 1,
