@@ -1,7 +1,7 @@
 import 'formula.dart';
 
 /// Druh čísla v buňce.
-enum NumberKind { general, number, currency, percent }
+enum NumberKind { general, number, currency, percent, date }
 
 /// Zarovnání textu v buňce.
 enum CellAlign { auto, left, center, right }
@@ -77,13 +77,17 @@ class CellFormat {
     final x = v.value;
     switch (kind) {
       case NumberKind.general:
-        return decimals == null ? v.display : _fixed(x, decimals!, false);
+        return decimals == null || v.isDate
+            ? v.display
+            : _fixed(x, decimals!, false);
       case NumberKind.number:
         return _fixed(x, decimals ?? 0, true);
       case NumberKind.currency:
         return '${_fixed(x, decimals ?? 2, true)} Kč';
       case NumberKind.percent:
         return '${_fixed(x * 100, decimals ?? 0, true)} %';
+      case NumberKind.date:
+        return formatDate(x);
     }
   }
 }

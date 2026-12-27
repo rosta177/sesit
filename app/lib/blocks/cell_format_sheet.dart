@@ -79,6 +79,7 @@ class _CellFormatSheetState extends State<CellFormatSheet> {
                 ButtonSegment(value: NumberKind.number, label: Text('Číslo')),
                 ButtonSegment(value: NumberKind.currency, label: Text('Kč')),
                 ButtonSegment(value: NumberKind.percent, label: Text('%')),
+                ButtonSegment(value: NumberKind.date, label: Text('Datum')),
               ],
               selected: {_f.kind},
               onSelectionChanged: (s) => _set(_f.copyWith(kind: s.first)),

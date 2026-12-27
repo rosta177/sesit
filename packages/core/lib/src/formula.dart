@@ -15,11 +15,45 @@ sealed class CellValue {
 }
 
 class NumberValue extends CellValue {
-  const NumberValue(this.value);
+  const NumberValue(this.value, {this.isDate = false});
   final double value;
 
+  /// Zadané jako datum (číslo je počet dní jako v Excelu).
+  final bool isDate;
+
   @override
-  String get display => formatNumber(value);
+  String get display => isDate ? formatDate(value) : formatNumber(value);
+}
+
+/// Datum jako pořadové číslo dne, stejně jako Excel (1. 1. 1900 = 1).
+double dateToSerial(DateTime d) => DateTime.utc(
+  d.year,
+  d.month,
+  d.day,
+).difference(DateTime.utc(1899, 12, 30)).inDays.toDouble();
+
+DateTime serialToDate(double serial) =>
+    DateTime.utc(1899, 12, 30).add(Duration(days: serial.floor()));
+
+/// Datum česky: 27. 12. 2026.
+String formatDate(double serial) {
+  if (serial.isNaN || serial.isInfinite) return '#ČÍSLO';
+  final d = serialToDate(serial);
+  return '${d.day}. ${d.month}. ${d.year}';
+}
+
+final _dateRe = RegExp(r'^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$');
+
+/// Přečte datum ve tvaru `27.12.2026` nebo `27. 12. 2026`.
+double? parseDate(String s) {
+  final m = _dateRe.firstMatch(s.trim());
+  if (m == null) return null;
+  final day = int.parse(m[1]!), month = int.parse(m[2]!);
+  final year = int.parse(m[3]!);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  final d = DateTime.utc(year, month, day);
+  if (d.month != month) return null; // 31. 2.
+  return dateToSerial(d);
 }
 
 class TextValue extends CellValue {
@@ -113,7 +147,9 @@ class Sheet {
     if (t.isEmpty) return const TextValue('');
     if (!t.startsWith('=')) {
       final n = parseNumber(t);
-      return n == null ? TextValue(text) : NumberValue(n);
+      if (n != null) return NumberValue(n);
+      final d = parseDate(t);
+      return d == null ? TextValue(text) : NumberValue(d, isDate: true);
     }
     final p = _Parser(t.substring(1), this);
     final v = p.parse();

@@ -146,6 +146,8 @@ class _TableBlockViewState extends State<TableBlockView> {
             '=POČET(A1:A5) počet čísel\n\n'
             'Oddělovač je středník, desetinná čárka jako v Excelu. '
             'Fungují i anglické názvy (SUM, AVERAGE, COUNT).\n\n'
+            'Datum pište jako 27.12.2026, počítat s ním jde: '
+            '=A1+7 je o týden později (formát Datum).\n\n'
             'Formát čísla, tučné písmo, zarovnání a barvu nastavíte '
             'dlouhým podržením buňky, pro celý sloupec v nabídce jeho '
             'písmene.',

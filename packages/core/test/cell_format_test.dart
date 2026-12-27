@@ -40,4 +40,19 @@ void main() {
     expect(const CellFormat().isDefault, isTrue);
     expect(const CellFormat().toJson(), isEmpty);
   });
+
+  test('datum', () {
+    final sheet = Sheet(const {
+      'A1': '27.12.2026',
+      'A2': '=A1+7',
+      'A3': '31.2.2026',
+    });
+    expect(sheet.valueOf('A1').display, '27. 12. 2026');
+    expect(
+      const CellFormat(kind: NumberKind.date).display(sheet.valueOf('A2')),
+      '3. 1. 2027',
+    );
+    expect(sheet.valueOf('A3'), isA<TextValue>());
+    expect(dateToSerial(DateTime(2026, 1, 1)), 46023);
+  });
 }
