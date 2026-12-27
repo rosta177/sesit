@@ -25,7 +25,7 @@ docs/             zadání, specifikace, architektura, stav
 ## Vyzkoušení
 
 - **Android:** poslední sestavení je na stránce
-  [Releases → prototyp](../../releases/tag/prototyp), soubor `zapisnik.apk`.
+  [Releases → prototyp](../../releases/tag/prototyp), vydání „Sešit N“, soubor `sesit-N.apk` (N je číslo sestavení).
   Otevřete odkaz přímo v tabletu, stáhněte a nainstalujte (Android se zeptá
   na povolení instalace z prohlížeče).
 - **Web:** po zapnutí GitHub Pages (Settings → Pages → Source: GitHub Actions)

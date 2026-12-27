@@ -73,11 +73,11 @@ jobs:
       - run: flutter pub get
       - name: Sestavit APK
         run: cd app && flutter build apk --release --build-name=0.1.${{ github.run_number }} --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }}
-      - run: cp app/build/app/outputs/flutter-apk/app-release.apk zapisnik.apk
+      - run: cp app/build/app/outputs/flutter-apk/app-release.apk sesit-${{ github.run_number }}.apk
       - uses: actions/upload-artifact@v7
         with:
-          name: zapisnik-apk
-          path: zapisnik.apk
+          name: sesit-${{ github.run_number }}
+          path: sesit-${{ github.run_number }}.apk
       # Poslední sestavení je i ke stažení přímo v tabletu ze stránky
       # Releases (předběžné vydání „prototyp“), bez rozbalování ZIPu.
       - name: Zveřejnit jako předběžné vydání „prototyp“
@@ -86,11 +86,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete prototyp --yes --cleanup-tag || true
-          gh release create prototyp zapisnik.apk \
+          gh release create prototyp "sesit-${{ github.run_number }}.apk" \
             --prerelease \
             --target "$GITHUB_SHA" \
-            --title "Prototyp (sestavení ${{ github.run_number }})" \
-            --notes "Automatické sestavení z větve ${GITHUB_REF_NAME}, commit ${GITHUB_SHA::7}. Stáhněte zapisnik.apk v tabletu a nainstalujte."
+            --title "Sešit ${{ github.run_number }}" \
+            --notes "Automatické sestavení z větve ${GITHUB_REF_NAME}, commit ${GITHUB_SHA::7}. Stáhněte sesit-${{ github.run_number }}.apk v tabletu a nainstalujte."
 
   web:
     name: Webová verze
