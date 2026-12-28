@@ -173,3 +173,9 @@ třídu Room `WorkDatabase_Impl` přes reflexi a R8 ji odstranil. Oprava:
 klepnout a klepnutí založilo nové textové pole. S nástrojem T je teď nad
 blokem (u horního okraje pod ním) lišta s velkým tlačítkem „Přesunout“ a
 kulatým košem, obojí 44 bodů vysoké a uvnitř plochy bloku.
+
+Akce tabulky (přidat řádek a sloupec, vložit ze schránky, záhlaví, vzorce,
+pozadí) jsou v jednom rozbalovacím tlačítku „Možnosti“ pod tabulkou.
+Úprava buněk dole ve velké tabulce (60 řádků) prochází testem s perem i s
+nástrojem T; na tabletu ji nejspíš blokovaly fotky a texty ležící přes
+tabulku (tabulka pod ně dřív zarostla).

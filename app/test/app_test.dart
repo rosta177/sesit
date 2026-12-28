@@ -258,7 +258,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('T').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Řádek'));
+    await tester.tap(find.byTooltip('Akce tabulky'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Přidat řádek'));
     await tester.pumpAndSettle();
     var blocks = await store.watchBlocks(nb.id).first;
     var y = (blocks.firstWhere((b) => b.id == text.id).data['y'] as num)
@@ -272,5 +274,59 @@ void main() {
     expect(y, 400);
     final table = blocks.firstWhere((b) => b.type == BlockType.table);
     expect(table.data['rows'], 2);
+  });
+
+  testWidgets('ve velké tabulce jde upravit i buňka dole', (tester) async {
+    tester.view.physicalSize = const Size(1000, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = LocalStore.inMemory();
+    final nb = await store.createNotebook(title: 'T', color: 0);
+    await store.createBlock(
+      notebookId: nb.id,
+      type: BlockType.text,
+      data: const {'x': 24.0, 'y': 40.0, 'w': 700.0, 'text': 'nahoře'},
+    );
+    await store.createBlock(
+      notebookId: nb.id,
+      type: BlockType.table,
+      data: {
+        'x': 24.0,
+        'y': 120.0,
+        'rows': 60,
+        'cols': 2,
+        'cells': {for (var r = 1; r <= 60; r++) 'A$r': 'r$r'},
+      },
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [localStoreProvider.overrideWithValue(store)],
+        child: const ZapisnikApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('T').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Text: klepněte kamkoli do stránky'));
+    await tester.pumpAndSettle();
+    for (final r in [3, 40, 58]) {
+      await tester.scrollUntilVisible(
+        find.text('r$r'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('r$r'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is TextField && w.controller?.text == 'r$r',
+        ),
+        findsOneWidget,
+        reason: 'buňka A$r se má dát upravit',
+      );
+    }
+    final blocks = await store.watchBlocks(nb.id).first;
+    expect(blocks.length, 2, reason: 'klepnutí nesmí založit nový text');
   });
 }

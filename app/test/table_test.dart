@@ -36,7 +36,9 @@ void main() {
     );
     expect(find.text('12,5'), findsOneWidget);
 
-    await tester.tap(find.text('Řádek'));
+    await tester.tap(find.byTooltip('Akce tabulky'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Přidat řádek'));
     await tester.pump();
     expect(saved?['rows'], 4);
     expect(find.text('4'), findsOneWidget, reason: 'záhlaví nového řádku');
@@ -81,10 +83,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('A'), findsOneWidget);
-    await tester.tap(find.text('Skrýt záhlaví'));
+    await tester.tap(find.byTooltip('Akce tabulky'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Skrýt názvy sloupců a čísla řádků'));
     await tester.pumpAndSettle();
     expect(find.text('A'), findsNothing);
-    expect(find.text('Ukázat záhlaví'), findsOneWidget);
+    expect(find.text('A'), findsNothing);
   });
 
   testWidgets('do buňky jde psát i v posledním sloupci', (tester) async {

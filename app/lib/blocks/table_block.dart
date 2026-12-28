@@ -391,77 +391,90 @@ class _TableBlockViewState extends State<TableBlockView> {
             ),
           ),
         ),
-        Wrap(
-          spacing: 4,
-          children: [
-            TextButton.icon(
-              onPressed: () =>
-                  widget.onChanged({...widget.block.data, 'hdr': !showHeaders}),
-              icon: Icon(
+        // Všechny akce tabulky v jednom rozbalovacím tlačítku, aby lišta
+        // nezabírala místo na stránce.
+        PopupMenuButton<String>(
+          tooltip: 'Akce tabulky',
+          onSelected: (v) {
+            switch (v) {
+              case 'row':
+                _insertRow(_rows);
+              case 'col':
+                _insertCol(_cols);
+              case 'paste':
+                _paste();
+              case 'hdr':
+                widget.onChanged({...widget.block.data, 'hdr': !showHeaders});
+              case 'fx':
+                _showFormulaHelp();
+              default:
+                if (v.startsWith('bg:')) {
+                  widget.onChanged({
+                    ...widget.block.data,
+                    'bg': double.parse(v.substring(3)),
+                  });
+                }
+            }
+          },
+          itemBuilder: (_) {
+            final bg = TableBlockView.opacityOf(widget.block);
+            PopupMenuItem<String> item(String v, IconData icon, String t) =>
+                PopupMenuItem(
+                  value: v,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(icon),
+                    title: Text(t),
+                  ),
+                );
+            PopupMenuItem<String> bgItem(double v, String t) => item(
+              'bg:$v',
+              bg == v ? Icons.radio_button_checked : Icons.radio_button_off,
+              t,
+            );
+            return [
+              item('row', Icons.table_rows_outlined, 'Přidat řádek'),
+              item('col', Icons.view_column_outlined, 'Přidat sloupec'),
+              item('paste', Icons.content_paste, 'Vložit ze schránky'),
+              item(
+                'hdr',
                 showHeaders ? Icons.grid_off : Icons.grid_on,
-                size: 18,
+                showHeaders
+                    ? 'Skrýt názvy sloupců a čísla řádků'
+                    : 'Ukázat názvy sloupců a čísla řádků',
               ),
-              label: Text(showHeaders ? 'Skrýt záhlaví' : 'Ukázat záhlaví'),
-            ),
-            TextButton.icon(
-              onPressed: _showFormulaHelp,
-              icon: const Text(
-                'ƒx',
-                style: TextStyle(fontStyle: FontStyle.italic, fontSize: 16),
-              ),
-              label: const Text('Vzorce'),
-            ),
-            TextButton.icon(
-              onPressed: () => _insertRow(_rows),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Řádek'),
-            ),
-            TextButton.icon(
-              onPressed: () => _insertCol(_cols),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Sloupec'),
-            ),
-            TextButton.icon(
-              onPressed: _paste,
-              icon: const Icon(Icons.content_paste, size: 18),
-              label: const Text('Vložit ze schránky'),
-            ),
-            PopupMenuButton<double>(
-              tooltip: 'Pozadí tabulky',
-              initialValue: TableBlockView.opacityOf(widget.block),
-              onSelected: (v) =>
-                  widget.onChanged({...widget.block.data, 'bg': v}),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 1.0, child: Text('Pozadí zakryje papír')),
-                PopupMenuItem(value: 0.7, child: Text('Pozadí 70 %')),
-                PopupMenuItem(value: 0.4, child: Text('Pozadí 40 %')),
-                PopupMenuItem(value: 0.0, child: Text('Průhledné pozadí')),
+              item('fx', Icons.functions, 'Vzorce: nápověda'),
+              const PopupMenuDivider(),
+              bgItem(1.0, 'Pozadí zakryje papír'),
+              bgItem(0.7, 'Pozadí 70 %'),
+              bgItem(0.4, 'Pozadí 40 %'),
+              bgItem(0.0, 'Průhledné pozadí'),
+            ];
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.tune,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  'Možnosti',
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                Icon(
+                  Icons.arrow_drop_down,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
               ],
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.opacity,
-                      size: 18,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Pozadí',
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ),
-          ],
+          ),
         ),
       ],
     );

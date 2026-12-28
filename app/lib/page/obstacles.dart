@@ -38,8 +38,8 @@ List<Rect> tableControlRects(Block b) {
   final size = TableBlockView.sizeOf(b) * k;
   final gridBottom = y + size.height - 40 * k;
   final out = [
-    // Lišta s tlačítky, i když se zalomí na dva řádky.
-    Rect.fromLTWH(x, gridBottom, (size.width).clamp(560.0, 2000.0), 100 * k),
+    // Rozbalovací tlačítko „Možnosti“ pod mřížkou.
+    Rect.fromLTWH(x, gridBottom, 150 * k, 40 * k),
   ];
   if (TableBlockView.headersOf(b)) {
     const hs = TableBlockView.headerSize * k;
