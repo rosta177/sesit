@@ -166,3 +166,10 @@ třídu Room `WorkDatabase_Impl` přes reflexi a R8 ji odstranil. Oprava:
   starou verzi odinstalovat. Pro Google Play bude vlastní klíč v tajemstvích.
 - iOS a iPadOS: složka `app/ios` je připravená. Sestavení vyžaduje Mac
   s Xcode (nebo macOS runner v Actions) a účet Apple Developer.
+
+## Větší úchyt a koš (28. 12.)
+
+Úchyt pro přesun a koš byly vlevo mimo plochu bloku, takže na ně nešlo
+klepnout a klepnutí založilo nové textové pole. S nástrojem T je teď nad
+blokem (u horního okraje pod ním) lišta s velkým tlačítkem „Přesunout“ a
+kulatým košem, obojí 44 bodů vysoké a uvnitř plochy bloku.

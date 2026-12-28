@@ -673,14 +673,16 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
             ),
             _ => Text('Blok typu ${b.type.name}'),
           };
+          final barBelow = y < _barHeight;
           items.add(
             Positioned(
               key: ValueKey(b.id),
               left: x,
-              top: y,
+              top: textMode && !barBelow ? y - _barHeight : y,
               child: _PlacedItem(
                 highlighted: b.id == _highlightId,
                 movable: textMode,
+                barBelow: barBelow,
                 onMoved: (d) => _updateBlock(b, {
                   ...b.data,
                   'x': (x + d.dx).clamp(0.0, PageLayout.width - 100),
@@ -1131,11 +1133,18 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
 
 /// Položka ve stránce (text, tabulka). S nástrojem Text má úchyt pro
 /// přesun a nabídku.
+/// Výška lišty s úchytem a košem nad položkou (v jednotkách stránky).
+const double _barHeight = 48;
+
+/// Položka na stránce. S nástrojem T má nad sebou (nebo pod sebou, když je
+/// u horního okraje) lištu s velkým úchytem pro přesun a košem. Lišta je
+/// uvnitř rozměrů položky, jinak by na ni nešlo klepnout.
 class _PlacedItem extends StatelessWidget {
   const _PlacedItem({
     required this.child,
     required this.highlighted,
     required this.movable,
+    required this.barBelow,
     required this.onMoved,
     required this.onDelete,
   });
@@ -1143,30 +1152,29 @@ class _PlacedItem extends StatelessWidget {
   final Widget child;
   final bool highlighted;
   final bool movable;
+  final bool barBelow;
   final void Function(Offset delta) onMoved;
   final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 400),
-          decoration: BoxDecoration(
-            color: highlighted ? const Color(0x331E88E5) : null,
-            border: movable ? Border.all(color: const Color(0x331E88E5)) : null,
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: child,
-        ),
-        if (movable)
-          Positioned(
-            left: -30,
-            top: 0,
-            child: _MoveHandle(onMoved: onMoved, onDelete: onDelete),
-          ),
-      ],
+    final body = AnimatedContainer(
+      duration: const Duration(milliseconds: 400),
+      decoration: BoxDecoration(
+        color: highlighted ? const Color(0x331E88E5) : null,
+        border: movable
+            ? Border.all(color: const Color(0x661E88E5), width: 1.5)
+            : null,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: child,
+    );
+    if (!movable) return body;
+    final bar = _MoveHandle(onMoved: onMoved, onDelete: onDelete);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: barBelow ? [body, bar] : [bar, body],
     );
   }
 }
@@ -1185,33 +1193,57 @@ class _MoveHandleState extends State<_MoveHandle> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Transform.translate(
       offset: _drag,
-      child: Column(
-        children: [
-          GestureDetector(
-            onPanUpdate: (d) => setState(() => _drag += d.delta),
-            onPanEnd: (_) {
-              widget.onMoved(_drag);
-              setState(() => _drag = Offset.zero);
-            },
-            child: const Padding(
-              padding: EdgeInsets.all(3),
-              child: Icon(Icons.open_with, size: 22, color: Colors.black45),
-            ),
-          ),
-          GestureDetector(
-            onTap: widget.onDelete,
-            child: const Padding(
-              padding: EdgeInsets.all(3),
-              child: Icon(
-                Icons.delete_outline,
-                size: 22,
-                color: Colors.black38,
+      child: SizedBox(
+        height: _barHeight,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onPanUpdate: (d) => setState(() => _drag += d.delta),
+              onPanEnd: (_) {
+                widget.onMoved(_drag);
+                setState(() => _drag = Offset.zero);
+              },
+              child: Container(
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.open_with, size: 26, color: scheme.primary),
+                    const SizedBox(width: 6),
+                    Text('Přesunout', style: TextStyle(color: scheme.primary)),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+            const SizedBox(width: 8),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onDelete,
+              child: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: scheme.errorContainer,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.delete_outline,
+                  size: 26,
+                  color: scheme.onErrorContainer,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

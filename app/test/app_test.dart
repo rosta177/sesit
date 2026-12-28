@@ -40,6 +40,20 @@ void main() {
     expect(blocks.single.text, 'Změřit vrtačku');
     expect(blocks.single.searchText, 'zmerit vrtacku');
     expect(blocks.single.data['x'], isA<num>());
+
+    // S nástrojem T jde koš nad textem zmáčknout (dřív byl mimo plochu
+    // bloku a klepnutí založilo nové textové pole).
+    await tester.tap(find.byTooltip('Text: klepněte kamkoli do stránky'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.delete_outline));
+    await tester.pumpAndSettle();
+    expect(await store.watchBlocks(nb.id).first, isEmpty);
+    await tester.tap(find.byTooltip('Zpět'));
+    await tester.pumpAndSettle();
+    expect(
+      (await store.watchBlocks(nb.id).first).single.text,
+      'Změřit vrtačku',
+    );
   });
 
   testWidgets('pero píše do stránky, blízké tahy tvoří jeden zápis', (
