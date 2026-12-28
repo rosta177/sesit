@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:core/core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import 'repositories.dart';
@@ -61,6 +62,10 @@ class LocalStore implements NotebookRepository, BlockRepository {
         }
       }
     }
+    debugPrint(
+      'Data: ${_notebooks.length} sešitů, '
+      '${_blocks.values.where((b) => !b.deleted).length} bloků',
+    );
   }
 
   final List<Object?> _unreadableNotebooks = [];
@@ -253,6 +258,14 @@ class LocalStore implements NotebookRepository, BlockRepository {
     final b = _blocks[id];
     if (b == null) return;
     _blocks[id] = b.copyWith(deleted: true, updatedAt: DateTime.now());
+    _changed();
+  }
+
+  @override
+  Future<void> restoreBlock(String id) async {
+    final b = _blocks[id];
+    if (b == null || !b.deleted) return;
+    _blocks[id] = b.copyWith(deleted: false, updatedAt: DateTime.now());
     _changed();
   }
 

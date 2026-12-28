@@ -84,8 +84,7 @@ void main() {
   });
 
   test('pero na tlačítku tabulky nekreslí', () {
-    final c = InkController()
-      ..blockedAt = (p) => p.dy > 100 && p.dy < 150;
+    final c = InkController()..blockedAt = (p) => p.dy > 100 && p.dy < 150;
     expect(
       c.accepts(
         const PointerDownEvent(

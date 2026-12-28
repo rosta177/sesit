@@ -216,4 +216,47 @@ void main() {
     await tester.pump();
     expect(ink.strokes, isEmpty, reason: 'guma na peru maže tah');
   });
+
+  testWidgets('rostoucí tabulka posune obsah pod sebou a Zpět to vrátí', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = LocalStore.inMemory();
+    final nb = await store.createNotebook(title: 'T', color: 0);
+    await store.createBlock(
+      notebookId: nb.id,
+      type: BlockType.table,
+      data: const {'x': 24.0, 'y': 40.0, 'rows': 2, 'cols': 2, 'cells': {}},
+    );
+    final text = await store.createBlock(
+      notebookId: nb.id,
+      type: BlockType.text,
+      data: const {'x': 24.0, 'y': 400.0, 'w': 700.0, 'text': 'pod tabulkou'},
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [localStoreProvider.overrideWithValue(store)],
+        child: const ZapisnikApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('T').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Řádek'));
+    await tester.pumpAndSettle();
+    var blocks = await store.watchBlocks(nb.id).first;
+    var y = (blocks.firstWhere((b) => b.id == text.id).data['y'] as num)
+        .toDouble();
+    expect(y, closeTo(400 + 40 * 1.4, 0.5));
+
+    await tester.tap(find.byTooltip('Zpět'));
+    await tester.pumpAndSettle();
+    blocks = await store.watchBlocks(nb.id).first;
+    y = (blocks.firstWhere((b) => b.id == text.id).data['y'] as num).toDouble();
+    expect(y, 400);
+    final table = blocks.firstWhere((b) => b.type == BlockType.table);
+    expect(table.data['rows'], 2);
+  });
 }

@@ -206,7 +206,95 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
     _ => (b.data['y'] as num?)?.toDouble() ?? 0,
   };
 
+  // ------------------------------------------------------------ Zpět
+
+  /// Kroky pro tlačítko Zpět: tahy perem i změny bloků (tabulka, text,
+  /// přesun, smazání). Krok vrátí `false`, když už nemá co vrátit.
+  final List<Future<bool> Function()> _undo = [];
+
+  Future<void> _undoLast() async {
+    while (_undo.isNotEmpty) {
+      if (await _undo.removeLast()()) break;
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _updateBlock(Block b, Map<String, Object?> data) async {
+    final before = b.data;
+    final repo = ref.read(blockRepositoryProvider);
+    Future<bool> Function()? shiftUndo;
+    if (b.type == BlockType.table) {
+      // Když tabulka vyroste, obsah pod ní se posune dolů.
+      final oldH = TableBlockView.sizeOf(b).height * PageLayout.tableScale;
+      final newH =
+          TableBlockView.sizeOf(b.copyWith(data: data)).height *
+          PageLayout.tableScale;
+      if (newH > oldH + 1) {
+        final y = (b.data['y'] as num).toDouble();
+        shiftUndo = await _shiftBelow(y + oldH - 2, newH - oldH, except: b.id);
+      }
+    }
+    _undo.add(() async {
+      await repo.updateBlockData(b.id, before);
+      await shiftUndo?.call();
+      return true;
+    });
+    await repo.updateBlockData(b.id, data);
+  }
+
+  Future<void> _deleteBlock(Block b) async {
+    final repo = ref.read(blockRepositoryProvider);
+    _undo.add(() async {
+      await repo.restoreBlock(b.id);
+      return true;
+    });
+    await repo.deleteBlock(b.id);
+  }
+
+  /// Posune bloky a zápisy rukou, které začínají pod [fromY], o [dy] dolů.
+  /// Vrátí krok, který posun vrátí.
+  Future<Future<bool> Function()> _shiftBelow(
+    double fromY,
+    double dy, {
+    String? except,
+  }) async {
+    final repo = ref.read(blockRepositoryProvider);
+    final blocks = ref.read(blocksProvider(widget.notebookId)).value ?? [];
+    final moved = <String, Map<String, Object?>>{};
+    for (final b in blocks) {
+      if (b.id == except || b.type == BlockType.drawing || !isPlaced(b)) {
+        continue;
+      }
+      final y = (b.data['y'] as num).toDouble();
+      if (y < fromY) continue;
+      moved[b.id] = b.data;
+      await repo.updateBlockData(b.id, {...b.data, 'y': y + dy});
+    }
+    final clusters = [
+      for (final c in _clusters.clusters)
+        if ((c.bounds?.top ?? -1) >= fromY) c,
+    ];
+    void moveInk(double by) {
+      for (final c in clusters) {
+        transformInk([...c.strokes, ...c.shapes], dy: by);
+        _saveTimers[c]?.cancel();
+        _saveCluster(c);
+      }
+      _ink.refresh();
+    }
+
+    moveInk(dy);
+    return () async {
+      for (final e in moved.entries) {
+        await repo.updateBlockData(e.key, e.value);
+      }
+      moveInk(-dy);
+      return true;
+    };
+  }
+
   void _onInkAdded(Object item) {
+    _undo.add(() async => _ink.removeItem(item));
     final r = _clusters.add(item);
     if (r.isNew) {
       r.cluster.creating = ref
@@ -565,7 +653,7 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
                 width: textW,
                 obstacles: obstaclesFor(obstacles, x, y, textW),
                 autofocus: b.id == _focusTextId,
-                onChanged: (d) => repo.updateBlockData(b.id, d),
+                onChanged: (d) => _updateBlock(b, d),
                 onEmptyBlur: () => repo.deleteBlock(b.id),
               ),
             ),
@@ -576,7 +664,7 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
                 paperColor: nb.background == null
                     ? Colors.white
                     : Color(nb.background!),
-                onChanged: (d) => repo.updateBlockData(b.id, d),
+                onChanged: (d) => _updateBlock(b, d),
               ),
             ),
             BlockType.photo => PhotoBlockView(
@@ -593,12 +681,12 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
               child: _PlacedItem(
                 highlighted: b.id == _highlightId,
                 movable: textMode,
-                onMoved: (d) => repo.updateBlockData(b.id, {
+                onMoved: (d) => _updateBlock(b, {
                   ...b.data,
                   'x': (x + d.dx).clamp(0.0, PageLayout.width - 100),
                   'y': (y + d.dy).clamp(0.0, double.infinity),
                 }),
-                onDelete: () => repo.deleteBlock(b.id),
+                onDelete: () => _deleteBlock(b),
                 child: child,
               ),
             ),
@@ -822,7 +910,7 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
       if (b != null && (_pinchImageScale - 1).abs() > 0.01) {
         final w = ((b.data['w'] as num?)?.toDouble() ?? 400) * _pinchImageScale;
         final h = ((b.data['h'] as num?)?.toDouble() ?? 300) * _pinchImageScale;
-        ref.read(blockRepositoryProvider).updateBlockData(b.id, {
+        _updateBlock(b, {
           ...b.data,
           'w': w.clamp(40.0, PageLayout.width),
           'h': h.clamp(30.0, 4000.0),
@@ -1012,7 +1100,7 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
                     IconButton(
                       tooltip: 'Zpět',
                       icon: const Icon(Icons.undo),
-                      onPressed: _ink.undo,
+                      onPressed: _undoLast,
                     ),
                     const SizedBox(width: 8),
                     TextButton.icon(

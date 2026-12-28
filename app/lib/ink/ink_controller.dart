@@ -408,6 +408,22 @@ class InkController {
     live.notify();
   }
 
+  /// Odebere konkrétní tah nebo tvar (Zpět na stránce). Vrátí `false`,
+  /// když už na stránce není (třeba ho mezitím smazala guma).
+  bool removeItem(Object item) {
+    if (!strokes.contains(item) && !shapes.contains(item)) return false;
+    strokes.remove(item);
+    shapes.remove(item);
+    _history.remove(item);
+    _invalidate();
+    onRemoved?.call([item]);
+    onChanged?.call();
+    return true;
+  }
+
+  /// Překreslí hotové tahy po změně zvenku (posun obsahu stránky).
+  void refresh() => _invalidate();
+
   void undo() {
     if (_history.isEmpty) return;
     final last = _history.removeLast();

@@ -44,4 +44,7 @@ abstract interface class BlockRepository {
   Future<void> moveBlock(String id, {String? after, String? before});
 
   Future<void> deleteBlock(String id);
+
+  /// Vrátí smazaný blok zpět (Zpět po smazání).
+  Future<void> restoreBlock(String id);
 }

@@ -57,6 +57,11 @@ sleep 90
 adb exec-out screencap -p > $OUT/obrazovka-5-rukopis.png
 adb shell pidof $PKG > $OUT/pid-4-rukopis.txt || echo "NEBEZI" > $OUT/pid-4-rukopis.txt
 
+# Zavřít a znovu otevřít: napsaný zápis musí zůstat uložený.
+sleep 3
+adb shell am force-stop $PKG
+start_app 5-po-zavreni
+
 adb logcat -d > $OUT/logcat.txt
 grep -nE "FATAL|Fatal signal|AndroidRuntime|libc  |DEBUG   |crash|Abort" $OUT/logcat.txt | head -200 > $OUT/pady.txt || true
 cat $OUT/pid-*.txt
@@ -68,11 +73,16 @@ if grep -q "Error registering plugin" $OUT/logcat.txt; then
   echo "::error::Některý plugin se nezaregistroval"
   exit 1
 fi
+grep "I flutter : Data:" $OUT/logcat.txt
+if ! grep "I flutter : Data:" $OUT/logcat.txt | tail -1 | grep -qE "([2-9]|[1-9][0-9]+) bloků"; then
+  echo "::error::Po zavření a otevření chybí uložený zápis"
+  exit 1
+fi
 if ! grep -q "Rukopis: rozpoznáno" $OUT/logcat.txt; then
   echo "::error::Přepis rukopisu v emulátoru nefunguje"
   exit 1
 fi
-if grep -q NEBEZI $OUT/pid-2-nove.txt $OUT/pid-3-nove-znovu.txt $OUT/pid-4-rukopis.txt; then
+if grep -q NEBEZI $OUT/pid-2-nove.txt $OUT/pid-3-nove-znovu.txt $OUT/pid-4-rukopis.txt $OUT/pid-5-po-zavreni.txt; then
   echo "::error::Nové sestavení v emulátoru neběží"
   exit 1
 fi
