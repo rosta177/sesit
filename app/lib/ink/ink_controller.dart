@@ -55,7 +55,7 @@ class InkController {
   InkStroke? current;
   List<InkPoint> predicted = const [];
 
-  int color = 0xFF1A1A1A;
+  int color = 0xFF1E5BD8;
   double width = 2.5;
   bool prediction = true;
 

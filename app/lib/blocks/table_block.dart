@@ -59,6 +59,13 @@ class _TableBlockViewState extends State<TableBlockView> {
   late Map<String, CellFormat> _fmt;
   late Sheet _sheet;
 
+  /// Klepnutí kamkoli do tabulky neukončí psaní v buňce (kvůli vzorcům).
+  final Object _tapGroup = Object();
+
+  /// Buňka, do které se právě píše vzorec. Klepnutí na jinou buňku do něj
+  /// vloží její adresu.
+  _TableCellState? _formulaEditor;
+
   @override
   void initState() {
     super.initState();
@@ -380,6 +387,9 @@ class _TableBlockViewState extends State<TableBlockView> {
                           value: _sheet.valueOf(cellAddress(c, r)),
                           border: border,
                           format: _fmt[cellAddress(c, r)] ?? const CellFormat(),
+                          address: cellAddress(c, r),
+                          tapGroup: _tapGroup,
+                          table: this,
                           onCommit: (v) => _setCell(cellAddress(c, r), v),
                           onFormat: () => _editFormat([
                             cellAddress(c, r),
@@ -485,6 +495,9 @@ class _TableBlockViewState extends State<TableBlockView> {
 class _TableCell extends StatefulWidget {
   const _TableCell({
     super.key,
+    required this.address,
+    required this.tapGroup,
+    required this.table,
     required this.raw,
     required this.value,
     required this.border,
@@ -493,6 +506,9 @@ class _TableCell extends StatefulWidget {
     required this.onFormat,
   });
 
+  final String address;
+  final Object tapGroup;
+  final _TableBlockViewState table;
   final String raw;
   final CellValue value;
   final BorderSide border;
@@ -512,6 +528,40 @@ class _TableCellState extends State<_TableCell> {
   /// se stovkami polí zpomalila celou stránku i psaní perem.
   bool _editing = false;
 
+  /// Úsek textu s naposledy klepnutou adresou; další klepnutí ji nahradí.
+  TextRange? _lastRef;
+
+  bool get _isFormula => _controller.text.trimLeft().startsWith('=');
+
+  /// Vloží adresu buňky na místo kurzoru ve vzorci.
+  void insertRef(String addr) {
+    final t = _controller.text;
+    var sel = _controller.selection;
+    if (!sel.isValid) sel = TextSelection.collapsed(offset: t.length);
+    var start = sel.start, end = sel.end;
+    final last = _lastRef;
+    if (last != null && sel.isCollapsed && sel.start == last.end) {
+      start = last.start;
+    }
+    _controller.value = TextEditingValue(
+      text: t.replaceRange(start, end, addr),
+      selection: TextSelection.collapsed(offset: start + addr.length),
+    );
+    _lastRef = TextRange(start: start, end: start + addr.length);
+  }
+
+  void _onCellTap() {
+    final editor = widget.table._formulaEditor;
+    if (editor != null &&
+        editor != this &&
+        editor.mounted &&
+        editor._isFormula) {
+      editor.insertRef(widget.address);
+      return;
+    }
+    _startEditing();
+  }
+
   void _startEditing() {
     setState(() => _editing = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -524,11 +574,16 @@ class _TableCellState extends State<_TableCell> {
     super.initState();
     _focus.addListener(() {
       if (_focus.hasFocus) {
+        widget.table._formulaEditor = this;
+        _lastRef = null;
         _controller.text = widget.raw;
         _controller.selection = TextSelection.collapsed(
           offset: _controller.text.length,
         );
       } else {
+        if (widget.table._formulaEditor == this) {
+          widget.table._formulaEditor = null;
+        }
         widget.onCommit(_controller.text);
         _editing = false;
       }
@@ -611,6 +666,8 @@ class _TableCellState extends State<_TableCell> {
                 stylusHandwritingEnabled: false,
                 textInputAction: TextInputAction.next,
                 onSubmitted: (_) => _focus.unfocus(),
+                groupId: widget.tapGroup,
+                onChanged: (_) => _lastRef = null,
                 onTapOutside: (_) => _focus.unfocus(),
                 decoration: const InputDecoration(
                   border: InputBorder.none,
@@ -624,10 +681,13 @@ class _TableCellState extends State<_TableCell> {
             // Mimo úpravu: klepnutí začne psát, podržení otevře formát.
             if (!editing)
               Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _startEditing,
-                  onLongPress: widget.onFormat,
+                child: TapRegion(
+                  groupId: widget.tapGroup,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _onCellTap,
+                    onLongPress: widget.onFormat,
+                  ),
                 ),
               ),
           ],

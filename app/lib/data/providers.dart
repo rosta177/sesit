@@ -49,7 +49,7 @@ final handwritingProvider = Provider<HandwritingRecognizer>((ref) {
 /// Nástroj pera v sešitu: barva a tloušťka.
 class InkTool {
   const InkTool({
-    this.color = 0xFF1A1A1A,
+    this.color = 0xFF1E5BD8,
     this.width = 2.5,
     this.tool = DrawTool.pen,
   });

@@ -131,4 +131,57 @@ void main() {
     expect((block.data['cells'] as Map)['C2'], '=2+3');
     expect(find.text('5'), findsOneWidget);
   });
+
+  testWidgets('ve vzorci klepnutí na buňku vloží její adresu', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var block = Block(
+      id: 't',
+      notebookId: 'n',
+      type: BlockType.table,
+      order: 'a0',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      data: const {
+        'rows': 3,
+        'cols': 2,
+        'cells': {'A1': '10', 'A2': '7', 'B3': 'v'},
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => TableBlockView(
+              block: block,
+              onChanged: (d) => setState(() => block = block.copyWith(data: d)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('v'));
+    await tester.pump();
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '=');
+    await tester.tap(find.text('7')); // nejdřív omylem A2
+    await tester.pump();
+    await tester.tap(find.text('10')); // klepnutí hned potom adresu nahradí
+    await tester.pump();
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller!.text, '=A1');
+    field.controller!.value = const TextEditingValue(
+      text: '=A1+',
+      selection: TextSelection.collapsed(offset: 4),
+    );
+    await tester.tap(find.text('7'));
+    await tester.pump();
+    expect(field.controller!.text, '=A1+A2');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.pump();
+    expect((block.data['cells'] as Map)['B3'], '=A1+A2');
+    expect(find.text('17'), findsOneWidget);
+  });
 }

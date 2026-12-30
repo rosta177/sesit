@@ -179,3 +179,9 @@ pozadí) jsou v jednom rozbalovacím tlačítku „Možnosti“ pod tabulkou.
 Úprava buněk dole ve velké tabulce (60 řádků) prochází testem s perem i s
 nástrojem T; na tabletu ji nejspíš blokovaly fotky a texty ležící přes
 tabulku (tabulka pod ně dřív zarostla).
+
+## Vzorce klepnutím a modré pero (30. 12.)
+
+Když buňka začíná `=`, klepnutí na jinou buňku vloží do vzorce její adresu
+(další klepnutí hned potom ji nahradí, jako v Excelu). Psaní v buňce končí
+až klepnutím mimo tabulku nebo Enterem. Výchozí barva pera je modrá.
