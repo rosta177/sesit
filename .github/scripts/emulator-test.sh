@@ -45,6 +45,9 @@ adb shell wm size
 # Seznam se někdy načítá déle: zkusit to několikrát.
 for i in 1 2 3 4 5 6; do
   tap_text "Vítejte" seznam && break
+  # Do logu vypsat, co je na obrazovce.
+  grep -oE '(text|content-desc)="[^"]+"' $OUT/ui-seznam.xml | head -30 || true
+  adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumed" || true
   sleep 5
 done
 sleep 5
