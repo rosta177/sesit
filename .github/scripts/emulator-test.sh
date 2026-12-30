@@ -38,10 +38,15 @@ tap_text() {
   adb shell cat /sdcard/ui.xml > $OUT/ui-$2.xml
   b=$(grep -o "[^>]*$1[^>]*" $OUT/ui-$2.xml | grep -o 'bounds="[^"]*"' | head -1 | grep -oE '[0-9]+')
   set -- $b
-  [ -n "$4" ] && adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+  [ -n "$4" ] || return 1
+  adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
 }
 adb shell wm size
-tap_text "Vítejte" seznam
+# Seznam se někdy načítá déle: zkusit to několikrát.
+for i in 1 2 3 4 5 6; do
+  tap_text "Vítejte" seznam && break
+  sleep 5
+done
 sleep 5
 adb exec-out screencap -p > $OUT/obrazovka-4-sesit.png
 W=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | cut -dx -f1)
