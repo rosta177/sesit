@@ -57,6 +57,21 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: android-debug-keystore-v1
+      # Trvalá záloha klíče: zašifrovaná heslem z tajemství KEYSTORE_PASSPHRASE
+      # (AES-256, PBKDF2). Bez hesla je soubor v repozitáři nečitelný. Když
+      # mezipaměť klíč ztratí, obnoví se odsud a podpis zůstane stejný.
+      - name: Podpisový klíč ze zašifrované zálohy
+        env:
+          P: ${{ secrets.KEYSTORE_PASSPHRASE }}
+        if: env.P != '' && hashFiles('app/android/podpis.keystore.enc') != ''
+        run: |
+          if [ ! -s ~/.android/debug.keystore ]; then
+            mkdir -p ~/.android
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
+              -in app/android/podpis.keystore.enc \
+              -out ~/.android/debug.keystore -pass env:P
+            echo "Klíč obnoven ze zálohy"
+          fi
       - name: Podpisový klíč z tajemství (pokud je nastavený)
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -79,6 +94,27 @@ jobs:
         run: |
           AS=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
           $AS verify --print-certs sesit-${{ github.run_number }}.apk | grep -E "SHA-1|SHA-256"
+      - name: Zašifrovat a uložit zálohu klíče (jen jednou)
+        env:
+          P: ${{ secrets.KEYSTORE_PASSPHRASE }}
+        if: >-
+          env.P != '' && github.event_name == 'push' &&
+          hashFiles('app/android/podpis.keystore.enc') == ''
+        run: |
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt \
+            -in ~/.android/debug.keystore \
+            -out app/android/podpis.keystore.enc -pass env:P
+          # Kontrola: záloha jde rozšifrovat na stejný klíč.
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
+            -in app/android/podpis.keystore.enc -pass env:P | cmp - ~/.android/debug.keystore
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/android/podpis.keystore.enc
+          git commit -m "Zašifrovaná záloha podpisového klíče [skip ci]"
+          for i in 1 2 3; do
+            git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && break
+            sleep 5
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: sesit-${{ github.run_number }}
