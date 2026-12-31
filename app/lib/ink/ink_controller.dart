@@ -62,6 +62,7 @@ class InkController {
   /// Smí prst kreslit? Po prvním dotyku perem se vypne (odmítnutí dlaně).
   bool fingerDraws = true;
   bool stylusSeen = false;
+  PointerDeviceKind? _activeKind;
 
   int? _activePointer;
   Duration? _strokeStart;
@@ -247,6 +248,7 @@ class InkController {
       return;
     }
     _activePointer = e.pointer;
+    _activeKind = e.kind;
     if (tool == DrawTool.select && e.kind != PointerDeviceKind.invertedStylus) {
       _selectDown(e.localPosition);
       return;
@@ -344,6 +346,18 @@ class InkController {
       onAdded?.call(s);
       onChanged?.call();
     }
+    live.notify();
+  }
+
+  /// Zahodí rozepsaný tah prstem (přidal se druhý prst: posun stránky).
+  void cancelTouch() {
+    if (_activePointer == null || _activeKind != PointerDeviceKind.touch) {
+      return;
+    }
+    _activePointer = null;
+    current = null;
+    currentShape = null;
+    predicted = const [];
     live.notify();
   }
 

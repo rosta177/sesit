@@ -421,4 +421,57 @@ void main() {
     expect(blocks.where((b) => b.type == BlockType.photo), hasLength(1));
     expect(blocks.where((b) => b.type == BlockType.drawing), hasLength(2));
   });
+
+  testWidgets('na telefonu kreslí prst, dva prsty posouvají', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = LocalStore.inMemory();
+    final nb = await store.createNotebook(title: 'P', color: 0);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [localStoreProvider.overrideWithValue(store)],
+        child: const ZapisnikApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('P'));
+    await tester.pumpAndSettle();
+    Future<int> strokes() async {
+      await tester.pump(const Duration(seconds: 1));
+      final bl = await store.watchBlocks(nb.id).first;
+      return bl
+          .where((b) => b.type == BlockType.drawing)
+          .fold<int>(0, (n, b) => n + (b.data['strokes'] as List).length);
+    }
+
+    final g = await tester.createGesture(kind: PointerDeviceKind.touch);
+    await g.down(const Offset(100, 300));
+    for (var i = 1; i <= 6; i++) {
+      await g.moveTo(Offset(100 + i * 8.0, 300 + i * 3.0));
+    }
+    await g.up();
+    await tester.pump();
+    expect(await strokes(), 1, reason: 'prst kreslí');
+
+    final a = await tester.createGesture(
+      kind: PointerDeviceKind.touch,
+      pointer: 7,
+    );
+    final b = await tester.createGesture(
+      kind: PointerDeviceKind.touch,
+      pointer: 8,
+    );
+    await a.down(const Offset(150, 500));
+    await a.moveTo(const Offset(150, 495));
+    await b.down(const Offset(250, 500));
+    for (var i = 1; i <= 5; i++) {
+      await a.moveTo(Offset(150, 495 - i * 20.0));
+      await b.moveTo(Offset(250, 500 - i * 20.0));
+    }
+    await a.up();
+    await b.up();
+    await tester.pump();
+    expect(await strokes(), 1, reason: 'dva prsty nekreslí');
+  });
 }

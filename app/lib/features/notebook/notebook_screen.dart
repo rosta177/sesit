@@ -24,16 +24,22 @@ import '../../page/page_layout.dart';
 import '../notebooks/notebook_dialog.dart';
 import 'pen_tools.dart';
 
-/// Smí v sešitu kreslit prst? Výchozí ne: prst roluje, kreslí pero a myš.
-final fingerDrawsProvider = NotifierProvider<_FingerDraws, bool>(
+/// Smí v sešitu kreslit prst? `null` = podle zařízení: na telefonu prst
+/// kreslí (stránka se posouvá dvěma prsty), na tabletu ne, aby dlaň
+/// a prst nekreslily omylem vedle pera.
+final fingerDrawsProvider = NotifierProvider<_FingerDraws, bool?>(
   _FingerDraws.new,
 );
 
-class _FingerDraws extends Notifier<bool> {
+class _FingerDraws extends Notifier<bool?> {
   @override
-  bool build() => false;
-  void toggle() => state = !state;
+  bool? build() => null;
+  void set(bool v) => state = v;
 }
+
+/// Telefon (bez pera): kratší strana displeje pod 600 bodů.
+bool isPhone(BuildContext context) =>
+    MediaQuery.sizeOf(context).shortestSide < 600;
 
 /// Zobrazit přepis rukopisu v okraji?
 final showTranscriptProvider = NotifierProvider<_ShowTranscript, bool>(
@@ -563,7 +569,9 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
     final nb = ref.watch(notebookProvider(widget.notebookId));
     final blocks = ref.watch(blocksProvider(widget.notebookId));
     final tool = ref.watch(inkToolProvider);
-    final fingerDraws = ref.watch(fingerDrawsProvider);
+    final fingerDraws =
+        ref.watch(fingerDrawsProvider) ??
+        (isPhone(context) && !_ink.stylusSeen);
     final showTranscript = ref.watch(showTranscriptProvider);
     _ink
       ..color = tool.color
@@ -619,7 +627,8 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
             isSelected: fingerDraws,
             icon: const Icon(Icons.pan_tool_outlined),
             selectedIcon: const Icon(Icons.gesture),
-            onPressed: ref.read(fingerDrawsProvider.notifier).toggle,
+            onPressed: () =>
+                ref.read(fingerDrawsProvider.notifier).set(!fingerDraws),
           ),
           IconButton(
             tooltip: 'Vlastnosti sešitu',
@@ -922,6 +931,8 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
     if (e.kind != PointerDeviceKind.touch) return;
     _touches[e.pointer] = e.localPosition;
     if (_touches.length != 2) return;
+    // Druhý prst: první nekreslí, ale se druhým posouvá a zvětšuje stránku.
+    _ink.cancelTouch();
     final (mid, dist) = _midAndDist();
     final pp = _toPage(mid);
     _pinchStartDist = _pinchLastDist = dist;
@@ -970,8 +981,8 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
         _pinchLastDist = dist;
       case _PinchTarget.page:
         final z = (_pinchStartZoom * dist / _pinchStartDist).clamp(0.5, 4.0);
-        if ((z - _zoom).abs() < 0.01) return;
-        setState(() => _zoom = z);
+        // Malá změna vzdálenosti prstů: jen posun stránky dvěma prsty.
+        if ((z - _zoom).abs() >= 0.01) setState(() => _zoom = z);
         // Bod stránky pod prsty zůstane na místě.
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (_scroll.hasClients) {

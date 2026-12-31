@@ -192,3 +192,10 @@ Upravovaná buňka má v pravém dolním rohu modrý čtvereček. Tažením dol�
 doprava zkopíruje obsah i formát do dalších buněk; adresy ve vzorci se
 posunou (`=A1*B1` → `=A2*B2`), adresy se `$` (`$B$1`, `B$1`) zůstanou.
 Úchyt bere i pero. Zpět kopírování vrátí.
+
+## Kreslení prstem na telefonu, kresba v obrázku (31. 12.)
+
+Na telefonu (kratší strana pod 600 bodů) prst kreslí a stránka se posouvá
+a zvětšuje dvěma prsty; na tabletu prst dál nekreslí. Přepínač ruky v liště
+to mění ručně. Kresba perem do fotky (a do rámečku náčrtku, `sketch: true`)
+patří k ní: posouvá se, zvětšuje a maže s ní a nepřepisuje se na text.
