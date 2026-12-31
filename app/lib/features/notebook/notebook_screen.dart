@@ -632,7 +632,18 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
             if (b.type == BlockType.table && isPlaced(b))
               ...tableControlRects(b),
         ];
-        _ink.blockedAt = (p) => controls.any((r) => r.contains(p));
+        final tables = [
+          for (final b in blocks)
+            if (b.type == BlockType.table && isPlaced(b)) b,
+        ];
+        // Úchyt upravované buňky se mění bez překreslení stránky, proto se
+        // zjišťuje až při dotyku.
+        _ink.blockedAt = (p) =>
+            controls.any((r) => r.contains(p)) ||
+            (TableBlockView.activeCell.value != null &&
+                tables.any(
+                  (b) => tableControlRects(b).any((r) => r.contains(p)),
+                ));
         final obstacles = obstacleRects(
           blocks,
           scaleOf: (b) => b.id == _pinchImageId ? _pinchImageScale : 1,

@@ -185,3 +185,10 @@ tabulku (tabulka pod ně dřív zarostla).
 Když buňka začíná `=`, klepnutí na jinou buňku vloží do vzorce její adresu
 (další klepnutí hned potom ji nahradí, jako v Excelu). Psaní v buňce končí
 až klepnutím mimo tabulku nebo Enterem. Výchozí barva pera je modrá.
+
+## Kopírování vzorce tažením (31. 12.)
+
+Upravovaná buňka má v pravém dolním rohu modrý čtvereček. Tažením dolů nebo
+doprava zkopíruje obsah i formát do dalších buněk; adresy ve vzorci se
+posunou (`=A1*B1` → `=A2*B2`), adresy se `$` (`$B$1`, `B$1`) zůstanou.
+Úchyt bere i pero. Zpět kopírování vrátí.

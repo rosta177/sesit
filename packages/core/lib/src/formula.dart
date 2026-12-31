@@ -151,7 +151,8 @@ class Sheet {
       final d = parseDate(t);
       return d == null ? TextValue(text) : NumberValue(d, isDate: true);
     }
-    final p = _Parser(t.substring(1), this);
+    // `$` jen ukotvuje adresu při kopírování, pro výpočet nehraje roli.
+    final p = _Parser(t.substring(1).replaceAll(r'$', ''), this);
     final v = p.parse();
     if (v is _Num) return NumberValue(v.value);
     if (v is _Text) return TextValue(v.value);
@@ -459,4 +460,30 @@ Map<String, T> shiftCells<T>(
     out[cellAddress(c, r)] = value;
   });
   return out;
+}
+
+final _ref = RegExp(r'(\$?)([A-Za-z]{1,3})(\$?)([0-9]+)(?![A-Za-z0-9(])');
+
+/// Posune adresy ve vzorci o [dCol] sloupců a [dRow] řádků, jako při
+/// kopírování buňky v tabulkových aplikacích. Adresa se `$` (např. `$A$1`,
+/// `A$1`) zůstane v ukotvené části stejná. Text, který není vzorec, se
+/// vrátí beze změny. Adresa mimo tabulku (před A1) se změní na `#ODKAZ`.
+String shiftFormula(String raw, int dCol, int dRow) {
+  if (!raw.trimLeft().startsWith('=')) return raw;
+  return raw.replaceAllMapped(_ref, (m) {
+    // Názvy funkcí (SUMA, PRŮMĚR) mají za sebou závorku, ne číslici, takže
+    // je regulární výraz nezachytí; slovo s číslicí uprostřed jména taky ne.
+    final start = m.start;
+    if (start > 0 && RegExp(r'[A-Za-zÁ-žÀ-ÿ0-9]').hasMatch(raw[start - 1])) {
+      return m.group(0)!;
+    }
+    final p = parseAddress('${m.group(2)}${m.group(4)}');
+    if (p == null) return m.group(0)!;
+    var (c, r) = p;
+    if (m.group(1)!.isEmpty) c += dCol;
+    if (m.group(3)!.isEmpty) r += dRow;
+    if (c < 0 || r < 0) return '#ODKAZ';
+    final name = columnName(c);
+    return '${m.group(1)}$name${m.group(3)}${r + 1}';
+  });
 }

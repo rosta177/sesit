@@ -37,6 +37,21 @@ class TableBlockView extends StatefulWidget {
     return Size(hs + cols * cellWidth, hs * 0.75 + rows * cellHeight + 40);
   }
 
+  /// Buňka, do které se právě píše: (id bloku, sloupec, řádek). Stránka
+  /// podle ní nechá na úchytu pro kopírování prst i pero, ne kreslení.
+  static final activeCell = ValueNotifier<(String, int, int)?>(null);
+
+  /// Úchyt pro kopírování v rohu buňky [col], [row] v jednotkách tabulky.
+  static Rect fillHandleRect(Block b, int col, int row) {
+    final hs = headersOf(b) ? headerSize : 0.0;
+    return Rect.fromLTRB(
+      hs + (col + 1) * cellWidth - 28,
+      hs * 0.75 + (row + 1) * cellHeight - 28,
+      hs + (col + 1) * cellWidth,
+      hs * 0.75 + (row + 1) * cellHeight,
+    );
+  }
+
   static const double cellWidth = 110;
   static const double cellHeight = 40;
   static const double headerSize = 36;
@@ -65,6 +80,48 @@ class _TableBlockViewState extends State<TableBlockView> {
   /// Buňka, do které se právě píše vzorec. Klepnutí na jinou buňku do něj
   /// vloží její adresu.
   _TableCellState? _formulaEditor;
+
+  /// Cíl kopírování tažením za úchyt: buňky od zdroje po (sloupec, řádek).
+  (int, int)? _fillTo;
+
+  /// Zkopíruje obsah a formát buňky [from] do buněk až po [_fillTo],
+  /// adresy ve vzorci se posunou.
+  void _fill(int c0, int r0, String raw) {
+    final to = _fillTo;
+    _fillTo = null;
+    if (to == null) return setState(() {});
+    final (c1, r1) = to;
+    final src = cellAddress(c0, r0);
+    final fmt = _fmt[src];
+    if (raw.isEmpty) {
+      _cells.remove(src);
+    } else {
+      _cells[src] = raw;
+    }
+    for (var r = r0 < r1 ? r0 : r1; r <= (r0 < r1 ? r1 : r0); r++) {
+      for (var c = c0 < c1 ? c0 : c1; c <= (c0 < c1 ? c1 : c0); c++) {
+        if (c == c0 && r == r0) continue;
+        final a = cellAddress(c, r);
+        final v = shiftFormula(raw, c - c0, r - r0);
+        if (v.isEmpty) {
+          _cells.remove(a);
+        } else {
+          _cells[a] = v;
+        }
+        if (fmt != null) _fmt[a] = fmt;
+      }
+    }
+    _commit();
+  }
+
+  bool _inFill(int c, int r, int c0, int r0) {
+    final to = _fillTo;
+    if (to == null) return false;
+    final (c1, r1) = to;
+    return (c - c0) * (c - c1) <= 0 && (r - r0) * (r - r1) <= 0;
+  }
+
+  (int, int)? _fillSource;
 
   @override
   void initState() {
@@ -388,6 +445,11 @@ class _TableBlockViewState extends State<TableBlockView> {
                           border: border,
                           format: _fmt[cellAddress(c, r)] ?? const CellFormat(),
                           address: cellAddress(c, r),
+                          col: c,
+                          row: r,
+                          inFill:
+                              _fillSource != null &&
+                              _inFill(c, r, _fillSource!.$1, _fillSource!.$2),
                           tapGroup: _tapGroup,
                           table: this,
                           onCommit: (v) => _setCell(cellAddress(c, r), v),
@@ -496,6 +558,9 @@ class _TableCell extends StatefulWidget {
   const _TableCell({
     super.key,
     required this.address,
+    required this.col,
+    required this.row,
+    required this.inFill,
     required this.tapGroup,
     required this.table,
     required this.raw,
@@ -507,6 +572,9 @@ class _TableCell extends StatefulWidget {
   });
 
   final String address;
+  final int col;
+  final int row;
+  final bool inFill;
   final Object tapGroup;
   final _TableBlockViewState table;
   final String raw;
@@ -530,6 +598,9 @@ class _TableCellState extends State<_TableCell> {
 
   /// Úsek textu s naposledy klepnutou adresou; další klepnutí ji nahradí.
   TextRange? _lastRef;
+
+  /// Obsah už uložilo kopírování tažením.
+  bool _skipCommit = false;
 
   bool get _isFormula => _controller.text.trimLeft().startsWith('=');
 
@@ -575,6 +646,11 @@ class _TableCellState extends State<_TableCell> {
     _focus.addListener(() {
       if (_focus.hasFocus) {
         widget.table._formulaEditor = this;
+        TableBlockView.activeCell.value = (
+          widget.table.widget.block.id,
+          widget.col,
+          widget.row,
+        );
         _lastRef = null;
         _controller.text = widget.raw;
         _controller.selection = TextSelection.collapsed(
@@ -584,7 +660,15 @@ class _TableCellState extends State<_TableCell> {
         if (widget.table._formulaEditor == this) {
           widget.table._formulaEditor = null;
         }
-        widget.onCommit(_controller.text);
+        final a = TableBlockView.activeCell.value;
+        if (a != null &&
+            a.$1 == widget.table.widget.block.id &&
+            a.$2 == widget.col &&
+            a.$3 == widget.row) {
+          TableBlockView.activeCell.value = null;
+        }
+        if (!_skipCommit) widget.onCommit(_controller.text);
+        _skipCommit = false;
         _editing = false;
       }
       setState(() {});
@@ -623,7 +707,9 @@ class _TableCellState extends State<_TableCell> {
         width: TableBlockView.cellWidth,
         height: TableBlockView.cellHeight,
         decoration: BoxDecoration(
-          color: editing
+          color: widget.inFill
+              ? const Color(0x331E88E5)
+              : editing
               ? const Color(0x141E88E5)
               : f.fill != null
               ? Color(f.fill!)
@@ -675,6 +761,62 @@ class _TableCellState extends State<_TableCell> {
                   contentPadding: EdgeInsets.symmetric(
                     horizontal: 6,
                     vertical: 11,
+                  ),
+                ),
+              ),
+            // Úchyt v pravém dolním rohu: tažením zkopíruje buňku dál.
+            if (editing)
+              Positioned(
+                right: 0,
+                bottom: 0,
+                width: 28,
+                height: 28,
+                child: TapRegion(
+                  groupId: widget.tapGroup,
+                  child: GestureDetector(
+                    key: const ValueKey('fill-handle'),
+                    behavior: HitTestBehavior.opaque,
+                    onPanStart: (_) => widget.table.setState(() {
+                      widget.table._fillSource = (widget.col, widget.row);
+                      widget.table._fillTo = (widget.col, widget.row);
+                    }),
+                    onPanUpdate: (d) {
+                      // Pozice prstu vůči rohu buňky v jednotkách tabulky.
+                      final p = d.localPosition - const Offset(28, 28);
+                      var dc = (p.dx / TableBlockView.cellWidth).ceil();
+                      var dr = (p.dy / TableBlockView.cellHeight).ceil();
+                      // Jako v tabulkových aplikacích: jen jedním směrem.
+                      if (dc.abs() * TableBlockView.cellWidth >=
+                          dr.abs() * TableBlockView.cellHeight) {
+                        dr = 0;
+                      } else {
+                        dc = 0;
+                      }
+                      final t = widget.table;
+                      final to = (
+                        (widget.col + dc).clamp(0, t._cols - 1),
+                        (widget.row + dr).clamp(0, t._rows - 1),
+                      );
+                      if (to != t._fillTo) t.setState(() => t._fillTo = to);
+                    },
+                    onPanEnd: (_) {
+                      final t = widget.table;
+                      t._fillSource = null;
+                      _skipCommit = true;
+                      t._fill(widget.col, widget.row, _controller.text);
+                      _focus.unfocus();
+                    },
+                    child: Align(
+                      alignment: Alignment.bottomRight,
+                      child: Container(
+                        width: 14,
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E88E5),
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),

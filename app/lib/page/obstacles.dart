@@ -47,5 +47,18 @@ List<Rect> tableControlRects(Block b) {
       ..add(Rect.fromLTWH(x, y, size.width, hs * 0.75))
       ..add(Rect.fromLTWH(x, y, hs, size.height - 40 * k));
   }
+  // Úchyt pro kopírování v upravované buňce bere i pero.
+  final a = TableBlockView.activeCell.value;
+  if (a != null && a.$1 == b.id) {
+    final r = TableBlockView.fillHandleRect(b, a.$2, a.$3);
+    out.add(
+      Rect.fromLTRB(
+        x + r.left * k - 8,
+        y + r.top * k - 8,
+        x + r.right * k + 8,
+        y + r.bottom * k + 8,
+      ),
+    );
+  }
   return out;
 }

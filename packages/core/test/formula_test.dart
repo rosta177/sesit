@@ -107,4 +107,15 @@ void shiftTests() {
     expect(shiftCells(c, col: 1, delta: -1), {'A1': 'a', 'B2': 'c'});
     expect(shiftCells(c, row: 0, delta: -1), {'C1': 'c'});
   });
+
+  test('posun vzorce při kopírování', () {
+    expect(shiftFormula('=A1+B2', 0, 1), '=A2+B3');
+    expect(shiftFormula('=SUMA(A1:A3)*2', 1, 0), '=SUMA(B1:B3)*2');
+    expect(shiftFormula(r'=A1*$B$1+C$1+$D2', 1, 2), r'=B3*$B$1+D$1+$D4');
+    expect(shiftFormula('=A1', 0, -1), '=#ODKAZ');
+    expect(shiftFormula('A1 text', 0, 1), 'A1 text');
+    expect(shiftFormula('=PRŮMĚR(A1;B1)', 0, 1), '=PRŮMĚR(A2;B2)');
+    final s = Sheet({'A1': '2', 'B1': '3', 'C1': r'=A1*$B$1'});
+    expect((s.valueOf('C1') as NumberValue).value, 6);
+  });
 }

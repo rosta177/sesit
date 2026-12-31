@@ -184,4 +184,57 @@ void main() {
     expect((block.data['cells'] as Map)['B3'], '=A1+A2');
     expect(find.text('17'), findsOneWidget);
   });
+
+  testWidgets('tažením za úchyt se vzorec zkopíruje dolů', (tester) async {
+    tester.view.physicalSize = const Size(1200, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var block = Block(
+      id: 't',
+      notebookId: 'n',
+      type: BlockType.table,
+      order: 'a0',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      data: const {
+        'rows': 4,
+        'cols': 3,
+        'cells': {
+          'A1': '1',
+          'B1': '2',
+          'A2': '3',
+          'B2': '4',
+          'A3': '5',
+          'B3': '6',
+          'C1': '=A1*B1',
+        },
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => TableBlockView(
+              block: block,
+              onChanged: (d) => setState(() => block = block.copyWith(data: d)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('C1:4:3')));
+    await tester.pump();
+    await tester.pump();
+    final handle = find.byKey(const ValueKey('fill-handle'));
+    expect(handle, findsOneWidget);
+    // Táhnout o dva řádky dolů.
+    await tester.drag(handle, const Offset(0, 85));
+    await tester.pumpAndSettle();
+    final cells = block.data['cells'] as Map;
+    expect(cells['C2'], '=A2*B2');
+    expect(cells['C3'], '=A3*B3');
+    expect(cells['C4'], isNull);
+    expect(find.text('12'), findsOneWidget);
+    expect(find.text('30'), findsOneWidget);
+  });
 }
