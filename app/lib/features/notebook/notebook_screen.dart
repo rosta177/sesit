@@ -17,6 +17,7 @@ import '../../ink/handwriting.dart';
 import '../../ink/ink_controller.dart';
 import '../../ink/paper.dart';
 import '../../page/ink_clusters.dart';
+import '../../widgets/eager_pan.dart';
 import '../../page/obstacles.dart';
 import '../../export/export_action.dart';
 import '../../page/page_layout.dart';
@@ -156,6 +157,7 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
     if (!HandwritingRecognizer.isSupported) return;
     for (final c in _clusters.clusters) {
       if (c.edited || c.recognized.isNotEmpty || c.writing.isEmpty) continue;
+      if (c.frame != null) continue; // kresba v obrázku se nepřepisuje
       _recognizeTimers[c]?.cancel();
       _recognizeTimers[c] = Timer(
         const Duration(milliseconds: 800),
@@ -234,18 +236,47 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
         shiftUndo = await _shiftBelow(y + oldH - 2, newH - oldH, except: b.id);
       }
     }
+    final isFrame = b.type == BlockType.photo;
+    final fromRect = _frameRect(before), toRect = _frameRect(data);
     _undo.add(() async {
       await repo.updateBlockData(b.id, before);
+      if (isFrame) _moveFrameInk(b.id, toRect, fromRect);
       await shiftUndo?.call();
       return true;
     });
+    if (isFrame) _moveFrameInk(b.id, fromRect, toRect);
     await repo.updateBlockData(b.id, data);
   }
 
   Future<void> _deleteBlock(Block b) async {
     final repo = ref.read(blockRepositoryProvider);
+    // Kresba v obrázku se smaže s ním a Zpět ji vrátí.
+    final ink = [
+      for (final c in _clusters.clusters)
+        if (c.frame == b.id) (c.strokes.toList(), c.shapes.toList()),
+    ];
+    for (final (strokes, shapes) in ink) {
+      for (final it in [...strokes, ...shapes]) {
+        _ink.removeItem(it);
+      }
+    }
     _undo.add(() async {
       await repo.restoreBlock(b.id);
+      for (final (strokes, shapes) in ink) {
+        final c = InkCluster(strokes: strokes, shapes: shapes, frame: b.id);
+        _clusters.addCluster(c);
+        _ink.strokes.addAll(strokes);
+        _ink.shapes.addAll(shapes);
+        c.creating = repo
+            .createBlock(
+              notebookId: widget.notebookId,
+              type: BlockType.drawing,
+              data: c.toData(),
+            )
+            .then((nb) => c.blockId = nb.id);
+      }
+      _ink.refresh();
+      if (mounted) setState(() {});
       return true;
     });
     await repo.deleteBlock(b.id);
@@ -270,9 +301,13 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
       moved[b.id] = b.data;
       await repo.updateBlockData(b.id, {...b.data, 'y': y + dy});
     }
+    // Kresba v obrázku jede s obrázkem, ostatní podle své polohy.
     final clusters = [
       for (final c in _clusters.clusters)
-        if ((c.bounds?.top ?? -1) >= fromY) c,
+        if (c.frame != null
+            ? moved.containsKey(c.frame)
+            : (c.bounds?.top ?? -1) >= fromY)
+          c,
     ];
     void moveInk(double by) {
       for (final c in clusters) {
@@ -293,9 +328,54 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
     };
   }
 
+  /// Obrázek (rámeček), do kterého padne tah s ohraničením [r].
+  String? _frameAt(Rect? r) {
+    if (r == null) return null;
+    final blocks = ref.read(blocksProvider(widget.notebookId)).value ?? [];
+    for (final b in blocks.reversed) {
+      if (b.type != BlockType.photo || !isPlaced(b)) continue;
+      if (_frameRect(b.data).contains(r.center)) return b.id;
+    }
+    return null;
+  }
+
+  static Rect _frameRect(Map<String, Object?> d) => Rect.fromLTWH(
+    (d['x'] as num?)?.toDouble() ?? 0,
+    (d['y'] as num?)?.toDouble() ?? 0,
+    (d['w'] as num?)?.toDouble() ?? 400,
+    (d['h'] as num?)?.toDouble() ?? 300,
+  );
+
+  /// Přesune a zvětší kresbu v rámečku [id] podle jeho nové polohy.
+  void _moveFrameInk(String id, Rect from, Rect to) {
+    if (from == to || from.width <= 0) return;
+    final k = to.width / from.width;
+    for (final c in _clusters.clusters) {
+      if (c.frame != id) continue;
+      transformInk(
+        [...c.strokes, ...c.shapes],
+        cx: from.left,
+        cy: from.top,
+        scale: k,
+        dx: to.left - from.left,
+        dy: to.top - from.top,
+      );
+      _saveTimers[c]?.cancel();
+      _saveCluster(c);
+    }
+    _ink.refresh();
+  }
+
   void _onInkAdded(Object item) {
     _undo.add(() async => _ink.removeItem(item));
-    final r = _clusters.add(item);
+    final r = _clusters.add(
+      item,
+      frame: _frameAt(
+        item is InkStroke
+            ? inkBounds([item], const [])
+            : inkBounds(const [], [item as InkShape]),
+      ),
+    );
     if (r.isNew) {
       r.cluster.creating = ref
           .read(blockRepositoryProvider)
@@ -323,7 +403,7 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
       _saveTimers.remove(c);
       _saveCluster(c);
     });
-    if (!c.edited && HandwritingRecognizer.isSupported) {
+    if (!c.edited && c.frame == null && HandwritingRecognizer.isSupported) {
       _recognizeTimers[c]?.cancel();
       _recognizeTimers[c] = Timer(
         const Duration(milliseconds: 1500),
@@ -1212,10 +1292,9 @@ class _MoveHandleState extends State<_MoveHandle> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onPanUpdate: (d) => setState(() => _drag += d.delta),
-              onPanEnd: (_) {
+            EagerPan(
+              onUpdate: (d) => setState(() => _drag += d.delta),
+              onEnd: (_) {
                 widget.onMoved(_drag);
                 setState(() => _drag = Offset.zero);
               },

@@ -329,4 +329,96 @@ void main() {
     final blocks = await store.watchBlocks(nb.id).first;
     expect(blocks.length, 2, reason: 'klepnutí nesmí založit nový text');
   });
+
+  testWidgets('kresba v obrázku se hýbe s ním a smaže se s ním', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = LocalStore.inMemory();
+    final nb = await store.createNotebook(title: 'N', color: 0);
+    await store.createBlock(
+      notebookId: nb.id,
+      type: BlockType.photo,
+      data: const {
+        'sketch': true,
+        'x': 100.0,
+        'y': 300.0,
+        'w': 400.0,
+        'h': 300.0,
+      },
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [localStoreProvider.overrideWithValue(store)],
+        child: const ZapisnikApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('N'));
+    await tester.pumpAndSettle();
+
+    final frame = tester.getRect(find.byType(PhotoBlockView));
+    Future<void> stroke(Offset from) async {
+      final g = await tester.createGesture(kind: PointerDeviceKind.stylus);
+      await g.down(from);
+      for (var i = 1; i <= 6; i++) {
+        await g.moveTo(from + Offset(i * 6.0, i * 2.0));
+      }
+      await g.up();
+      await tester.pump();
+    }
+
+    await stroke(frame.center); // do náčrtku
+    await stroke(frame.bottomLeft + const Offset(0, 200)); // mimo
+    await tester.pump(const Duration(seconds: 2));
+    var drawings = (await store.watchBlocks(nb.id).first)
+        .where((b) => b.type == BlockType.drawing)
+        .toList();
+    expect(drawings, hasLength(2));
+    final inFrame = drawings.singleWhere((d) => d.data['frame'] != null);
+    double firstX(Block d) =>
+        ((((d.data['strokes'] as List).first as Map)['points'] as List).first
+                as num)
+            .toDouble();
+    final x0 = firstX(inFrame);
+    final outside = drawings.singleWhere((d) => d.data['frame'] == null);
+    final outX = firstX(outside);
+
+    // Přesunout náčrtek o 100 doprava úchytem (nástroj T).
+    await tester.tap(find.byTooltip('Text: klepněte kamkoli do stránky'));
+    await tester.pumpAndSettle();
+    final scale = frame.width / 400;
+    await tester.drag(find.text('Přesunout'), Offset(100 * scale, 0));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    drawings = (await store.watchBlocks(nb.id).first)
+        .where((b) => b.type == BlockType.drawing)
+        .toList();
+    expect(
+      firstX(drawings.singleWhere((d) => d.data['frame'] != null)),
+      closeTo(x0 + 100, 2),
+    );
+    expect(
+      firstX(drawings.singleWhere((d) => d.data['frame'] == null)),
+      outX,
+      reason: 'kresba mimo náčrtek zůstane',
+    );
+
+    // Smazat náčrtek: kresba v něm zmizí, Zpět ji vrátí.
+    await tester.tap(find.byIcon(Icons.delete_outline));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    drawings = (await store.watchBlocks(nb.id).first)
+        .where((b) => b.type == BlockType.drawing)
+        .toList();
+    expect(drawings, hasLength(1));
+    await tester.tap(find.byTooltip('Zpět'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    final blocks = await store.watchBlocks(nb.id).first;
+    expect(blocks.where((b) => b.type == BlockType.photo), hasLength(1));
+    expect(blocks.where((b) => b.type == BlockType.drawing), hasLength(2));
+  });
 }

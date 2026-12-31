@@ -15,6 +15,7 @@ class InkCluster {
     DateTime? lastTouched,
     this.recognized = '',
     this.edited = false,
+    this.frame,
   }) : strokes = strokes ?? [],
        shapes = shapes ?? [],
        lastTouched = lastTouched ?? DateTime.now();
@@ -27,6 +28,10 @@ class InkCluster {
   DateTime lastTouched;
   String recognized;
   bool edited;
+
+  /// Id obrázku nebo náčrtku, do kterého zápis patří. Takový zápis se
+  /// hýbe a zvětšuje s rámečkem a nepřepisuje se na text.
+  String? frame;
 
   Rect? get bounds => inkBounds(strokes, shapes);
   bool get isEmpty => strokes.isEmpty && shapes.isEmpty;
@@ -43,6 +48,7 @@ class InkCluster {
     'shapes': [for (final s in shapes) s.toJson()],
     'recognizedText': recognized,
     'recognizedEdited': edited,
+    'frame': ?frame,
   };
 
   factory InkCluster.fromBlock(Block b) => InkCluster(
@@ -58,6 +64,7 @@ class InkCluster {
     lastTouched: b.updatedAt,
     recognized: (b.data['recognizedText'] as String?) ?? '',
     edited: (b.data['recognizedEdited'] as bool?) ?? false,
+    frame: b.data['frame'] as String?,
   );
 }
 
@@ -87,7 +94,14 @@ class InkClusters {
 
   /// Přiřadí nový tah nebo tvar do zápisu a vrátí ho. [isNew] říká,
   /// jestli zápis právě vznikl.
-  ({InkCluster cluster, bool isNew}) add(Object item, {DateTime? now}) {
+  ///
+  /// [frame] je rámeček (obrázek), do kterého tah padl; spojí se jen se
+  /// zápisem ve stejném rámečku.
+  ({InkCluster cluster, bool isNew}) add(
+    Object item, {
+    DateTime? now,
+    String? frame,
+  }) {
     final t = now ?? DateTime.now();
     final itemBounds = item is InkStroke
         ? inkBounds([item], const [])
@@ -95,23 +109,26 @@ class InkClusters {
     InkCluster? best;
     for (final c in clusters) {
       if (c.isEmpty) continue;
+      if (c.frame != frame) continue;
       if (t.difference(c.lastTouched) > joinWindow) continue;
       final b = c.bounds;
       if (b == null || itemBounds == null) continue;
       // Blízko = na dalším řádku pod zápisem nebo hned vedle něj (mezera
       // mezi slovy). Kresba o kus dál je samostatný zápis, aby se její
       // tahy nepletly do přepisu textu.
-      final zone = Rect.fromLTRB(
-        b.left - 100,
-        b.top - 60,
-        b.right + 100,
-        b.bottom + 90,
-      );
+      final zone = frame != null
+          ? b.inflate(400)
+          : Rect.fromLTRB(
+              b.left - 100,
+              b.top - 60,
+              b.right + 100,
+              b.bottom + 90,
+            );
       if (!zone.overlaps(itemBounds)) continue;
       if (best == null || c.lastTouched.isAfter(best.lastTouched)) best = c;
     }
     final isNew = best == null;
-    final cluster = best ?? InkCluster(lastTouched: t);
+    final cluster = best ?? InkCluster(lastTouched: t, frame: frame);
     if (isNew) clusters.add(cluster);
     if (item is InkStroke) {
       cluster.strokes.add(item);

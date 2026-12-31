@@ -74,6 +74,11 @@ jobs:
       - name: Sestavit APK
         run: cd app && flutter build apk --release --build-name=0.1.${{ github.run_number }} --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }}
       - run: cp app/build/app/outputs/flutter-apk/app-release.apk sesit-${{ github.run_number }}.apk
+      # Otisk podpisu (SHA-1, SHA-256) pro přihlášení Google ve Firebase.
+      - name: Otisk podpisu
+        run: |
+          AS=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
+          $AS verify --print-certs sesit-${{ github.run_number }}.apk | grep -E "SHA-1|SHA-256"
       - uses: actions/upload-artifact@v7
         with:
           name: sesit-${{ github.run_number }}

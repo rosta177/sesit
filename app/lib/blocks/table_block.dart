@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'cell_format_sheet.dart';
+import '../widgets/eager_pan.dart';
 
 /// Blok tabulky: buňky s textem, čísly a vzorci (začínají `=`).
 ///
@@ -773,14 +774,13 @@ class _TableCellState extends State<_TableCell> {
                 height: 28,
                 child: TapRegion(
                   groupId: widget.tapGroup,
-                  child: GestureDetector(
+                  child: EagerPan(
                     key: const ValueKey('fill-handle'),
-                    behavior: HitTestBehavior.opaque,
-                    onPanStart: (_) => widget.table.setState(() {
+                    onStart: (_) => widget.table.setState(() {
                       widget.table._fillSource = (widget.col, widget.row);
                       widget.table._fillTo = (widget.col, widget.row);
                     }),
-                    onPanUpdate: (d) {
+                    onUpdate: (d) {
                       // Pozice prstu vůči rohu buňky v jednotkách tabulky.
                       final p = d.localPosition - const Offset(28, 28);
                       var dc = (p.dx / TableBlockView.cellWidth).ceil();
@@ -799,7 +799,7 @@ class _TableCellState extends State<_TableCell> {
                       );
                       if (to != t._fillTo) t.setState(() => t._fillTo = to);
                     },
-                    onPanEnd: (_) {
+                    onEnd: (_) {
                       final t = widget.table;
                       t._fillSource = null;
                       _skipCommit = true;
