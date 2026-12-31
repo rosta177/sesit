@@ -65,12 +65,23 @@ void main() {
     expect(ink.shapes, isEmpty);
   });
 
-  testWidgets('výběr obtáhne tahy, posune je a smaže', (tester) async {
+  testWidgets('laso zakroužkuje tahy, posune je a smaže', (tester) async {
     final ink = await _pump(tester);
     await _drag(tester, const Offset(100, 100), const Offset(150, 120));
     await _drag(tester, const Offset(400, 400), const Offset(450, 420));
     ink.tool = DrawTool.select;
-    await _drag(tester, const Offset(80, 80), const Offset(200, 200));
+    final g = await tester.createGesture(kind: PointerDeviceKind.stylus);
+    await g.down(const Offset(80, 80));
+    for (final p in const [
+      Offset(200, 80),
+      Offset(200, 200),
+      Offset(80, 200),
+      Offset(80, 85),
+    ]) {
+      await g.moveTo(p);
+    }
+    await g.up();
+    await tester.pump();
     expect(ink.selected, hasLength(1));
     final before = ink.selectionBounds!;
     await _drag(tester, const Offset(105, 105), const Offset(205, 155));
