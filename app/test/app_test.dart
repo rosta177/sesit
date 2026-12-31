@@ -474,4 +474,68 @@ void main() {
     await tester.pump();
     expect(await strokes(), 1, reason: 'dva prsty nekreslí');
   });
+
+  testWidgets('laso udělá z kresby obrázek, Rámeček vloží prázdný', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = LocalStore.inMemory();
+    final nb = await store.createNotebook(title: 'L', color: 0);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [localStoreProvider.overrideWithValue(store)],
+        child: const ZapisnikApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('L'));
+    await tester.pumpAndSettle();
+
+    Future<void> path(List<Offset> pts) async {
+      final g = await tester.createGesture(kind: PointerDeviceKind.stylus);
+      await g.down(pts.first);
+      for (final p in pts.skip(1)) {
+        await g.moveTo(p);
+      }
+      await g.up();
+      await tester.pump();
+    }
+
+    await path([
+      for (var i = 0; i < 8; i++) Offset(200 + i * 8.0, 300 + i * 4.0),
+    ]);
+    await path([
+      for (var i = 0; i < 8; i++) Offset(300 + i * 4.0, 320 - i * 3.0),
+    ]);
+    await tester.pump(const Duration(seconds: 2));
+
+    await tester.tap(find.byIcon(Icons.highlight_alt));
+    await tester.pumpAndSettle();
+    await path(const [
+      Offset(150, 250),
+      Offset(400, 250),
+      Offset(400, 400),
+      Offset(150, 400),
+      Offset(150, 255),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.text('Udělat obrázek'), findsOneWidget);
+    await tester.tap(find.text('Udělat obrázek'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+    var blocks = await store.watchBlocks(nb.id).first;
+    final frame = blocks.singleWhere((b) => b.type == BlockType.photo);
+    expect(frame.data['sketch'], true);
+    final drawings = blocks.where((b) => b.type == BlockType.drawing).toList();
+    expect(drawings, hasLength(1));
+    expect(drawings.single.data['frame'], frame.id);
+    expect((drawings.single.data['strokes'] as List), hasLength(2));
+
+    await tester.tap(find.text('Rámeček'));
+    await tester.pumpAndSettle();
+    blocks = await store.watchBlocks(nb.id).first;
+    expect(blocks.where((b) => b.type == BlockType.photo), hasLength(2));
+  });
 }

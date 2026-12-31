@@ -527,6 +527,140 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
     _scrollToPageY(y);
   }
 
+  /// Prázdný rámeček na kreslení pod obsahem stránky.
+  Future<void> _addFrame(List<Block> blocks) async {
+    final y = _contentBottom(blocks) + 32;
+    final b = await ref
+        .read(blockRepositoryProvider)
+        .createBlock(
+          notebookId: widget.notebookId,
+          type: BlockType.photo,
+          data: {
+            'sketch': true,
+            'x': PageLayout.contentLeft,
+            'y': y,
+            'w': 480.0,
+            'h': 320.0,
+          },
+        );
+    _undo.add(() async {
+      await ref.read(blockRepositoryProvider).deleteBlock(b.id);
+      return true;
+    });
+    _scrollToPageY(y);
+  }
+
+  /// Vrátí tahy na stránku jako nový zápis (Zpět po smazání nebo převodu).
+  void _restoreInk(
+    List<InkStroke> strokes,
+    List<InkShape> shapes, {
+    String? frame,
+  }) {
+    final c = InkCluster(strokes: strokes, shapes: shapes, frame: frame);
+    _clusters.addCluster(c);
+    _ink.strokes.addAll(strokes);
+    _ink.shapes.addAll(shapes);
+    c.creating = ref
+        .read(blockRepositoryProvider)
+        .createBlock(
+          notebookId: widget.notebookId,
+          type: BlockType.drawing,
+          data: c.toData(),
+        )
+        .then((nb) => c.blockId = nb.id);
+    _ink.refresh();
+    if (mounted) setState(() {});
+  }
+
+  /// Zakroužkovanou kresbu odebere ze stránky; vrátí její tahy a tvary.
+  (List<InkStroke>, List<InkShape>) _takeSelection() {
+    final strokes = _ink.selected.whereType<InkStroke>().toList();
+    final shapes = _ink.selected.whereType<InkShape>().toList();
+    _ink.deleteSelection();
+    return (strokes, shapes);
+  }
+
+  /// Laso → obrázek: kolem kresby vznikne rámeček a kresba k němu patří.
+  Future<void> _lassoToImage() async {
+    final b = _ink.selectionBounds;
+    if (b == null) return;
+    final r = b.inflate(16);
+    final (strokes, shapes) = _takeSelection();
+    final frame = await ref
+        .read(blockRepositoryProvider)
+        .createBlock(
+          notebookId: widget.notebookId,
+          type: BlockType.photo,
+          data: {
+            'sketch': true,
+            'x': r.left.clamp(0.0, PageLayout.width - 40),
+            'y': r.top.clamp(0.0, double.infinity),
+            'w': r.width,
+            'h': r.height,
+          },
+        );
+    _restoreInk(strokes, shapes, frame: frame.id);
+    _undo.add(() async {
+      // Rámeček zmizí, kresba zůstane volně na stránce.
+      for (final c in _clusters.clusters) {
+        if (c.frame == frame.id) {
+          c.frame = null;
+          _saveCluster(c);
+        }
+      }
+      await ref.read(blockRepositoryProvider).deleteBlock(frame.id);
+      return true;
+    });
+  }
+
+  /// Laso → text: rukopis se přepíše na textové pole na jeho místě.
+  Future<void> _lassoToText() async {
+    final b = _ink.selectionBounds;
+    if (b == null) return;
+    final writing = [
+      for (final s in _ink.selected.whereType<InkStroke>())
+        if (!s.highlighter) s,
+    ];
+    final messenger = ScaffoldMessenger.of(context);
+    final text = writing.isEmpty
+        ? null
+        : await ref.read(handwritingProvider).recognize(writing);
+    if (!mounted) return;
+    if (text == null || text.trim().isEmpty) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Rukopis se nepodařilo přepsat')),
+      );
+      return;
+    }
+    final (strokes, shapes) = _takeSelection();
+    final w = b.width.clamp(200.0, PageLayout.marginX - b.left);
+    final t = await ref
+        .read(blockRepositoryProvider)
+        .createBlock(
+          notebookId: widget.notebookId,
+          type: BlockType.text,
+          data: {
+            'text': text,
+            'x': b.left.clamp(0.0, PageLayout.marginX - 200),
+            'y': b.top,
+            'w': w,
+          },
+        );
+    _undo.add(() async {
+      await ref.read(blockRepositoryProvider).deleteBlock(t.id);
+      _restoreInk(strokes, shapes);
+      return true;
+    });
+  }
+
+  void _lassoDelete() {
+    final (strokes, shapes) = _takeSelection();
+    _undo.add(() async {
+      _restoreInk(strokes, shapes);
+      return true;
+    });
+  }
+
   Future<void> _addTable(List<Block> blocks) async {
     final y = _contentBottom(blocks) + 32;
     await ref
@@ -860,6 +994,25 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
                   child: _PageInkLayer(controller: _ink),
                 ),
               ),
+              // Nabídka k zakroužkované kresbě (laso).
+              ListenableBuilder(
+                listenable: _ink.live,
+                builder: (context, _) {
+                  final b = _ink.selectionBounds;
+                  if (b == null || _ink.lassoDraft != null) {
+                    return const SizedBox.shrink();
+                  }
+                  return Positioned(
+                    left: b.left.clamp(0.0, PageLayout.width - 520),
+                    top: b.bottom + 18,
+                    child: _LassoMenu(
+                      onImage: _lassoToImage,
+                      onText: _lassoToText,
+                      onDelete: _lassoDelete,
+                    ),
+                  );
+                },
+              ),
             ],
           ),
         );
@@ -1177,18 +1330,8 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
                     toolBtn(
                       DrawTool.select,
                       Icons.highlight_alt,
-                      'Výběr: obtáhněte nakreslené, pak posuňte, zvětšete '
-                      'za roh nebo dvěma prsty',
-                    ),
-                    ListenableBuilder(
-                      listenable: _ink.live,
-                      builder: (context, _) => _ink.selected.isEmpty
-                          ? const SizedBox.shrink()
-                          : IconButton(
-                              tooltip: 'Smazat výběr',
-                              icon: const Icon(Icons.delete_outline),
-                              onPressed: _ink.deleteSelection,
-                            ),
+                      'Laso: zakroužkujte kresbu, pak ji posuňte, zvětšete, '
+                      'udělejte z ní obrázek nebo ji přepište na text',
                     ),
                     toolBtn(
                       DrawTool.eraser,
@@ -1211,6 +1354,11 @@ class _NotebookScreenState extends ConsumerState<NotebookScreen> {
                       onPressed: () => _addTextBelow(blocks),
                       icon: const Icon(Icons.keyboard_outlined),
                       label: const Text('Psát'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _addFrame(blocks),
+                      icon: const Icon(Icons.crop_free),
+                      label: const Text('Rámeček'),
                     ),
                     TextButton.icon(
                       onPressed: () => _chooseImage(blocks),
@@ -1444,9 +1592,15 @@ class _Live extends CustomPainter {
       ..color = const Color(0xFF1E88E5)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5;
-    final draft = c.selectionDraft;
-    if (draft != null) {
-      canvas.drawRect(draft, sel..color = const Color(0x991E88E5));
+    final lasso = c.lassoDraft;
+    if (lasso != null && lasso.length > 1) {
+      canvas.drawPath(
+        Path()..addPolygon(lasso, false),
+        Paint()
+          ..color = const Color(0x991E88E5)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      );
     }
     final b = c.selectionBounds;
     if (b != null) {
@@ -1520,6 +1674,51 @@ class _StatusBar extends StatelessWidget {
           children: [
             Expanded(child: Text(text)),
             ?action,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Nabídka k zakroužkované kresbě.
+class _LassoMenu extends StatelessWidget {
+  const _LassoMenu({
+    required this.onImage,
+    required this.onText,
+    required this.onDelete,
+  });
+
+  final VoidCallback onImage;
+  final VoidCallback onText;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      elevation: 3,
+      borderRadius: BorderRadius.circular(24),
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextButton.icon(
+              onPressed: onImage,
+              icon: const Icon(Icons.crop_free),
+              label: const Text('Udělat obrázek'),
+            ),
+            TextButton.icon(
+              onPressed: onText,
+              icon: const Icon(Icons.text_fields),
+              label: const Text('Přepsat na text'),
+            ),
+            TextButton.icon(
+              onPressed: onDelete,
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Smazat'),
+            ),
           ],
         ),
       ),

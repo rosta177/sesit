@@ -83,9 +83,8 @@ class InkController {
   /// Vybrané tahy a tvary (nástroj Výběr).
   final Set<Object> selected = {};
 
-  /// Rozpracovaný obdélník výběru.
-  ui.Rect? selectionDraft;
-  ui.Offset? _bandStart;
+  /// Rozpracované laso: čára, kterou uživatel kresbu zakroužkuje.
+  List<ui.Offset>? lassoDraft;
   ui.Offset? _dragLast;
   ui.Offset? _scaleAnchor;
   double _scaleLastDist = 0;
@@ -146,8 +145,7 @@ class InkController {
       return;
     }
     selected.clear();
-    _bandStart = p;
-    selectionDraft = ui.Rect.fromPoints(p, p);
+    lassoDraft = [p];
     live.notify();
   }
 
@@ -164,8 +162,8 @@ class InkController {
         scaleSelection(dist / _scaleLastDist, _scaleAnchor!);
         _scaleLastDist = dist;
       }
-    } else if (_bandStart != null) {
-      selectionDraft = ui.Rect.fromPoints(_bandStart!, p);
+    } else if (lassoDraft != null) {
+      lassoDraft!.add(p);
       live.notify();
     }
   }
@@ -177,17 +175,23 @@ class InkController {
       commitSelection();
       return;
     }
-    final r = selectionDraft;
-    _bandStart = null;
-    selectionDraft = null;
-    if (r != null && r.width > 4 && r.height > 4) {
-      for (final s in strokes) {
-        final b = inkBounds([s], const []);
-        if (b != null && r.contains(b.center)) selected.add(s);
-      }
-      for (final s in shapes) {
-        final b = inkBounds(const [], [s]);
-        if (b != null && r.contains(b.center)) selected.add(s);
+    final pts = lassoDraft;
+    lassoDraft = null;
+    if (pts != null && pts.length > 2) {
+      final area = ui.Path()..addPolygon(pts, true);
+      final r = area.getBounds();
+      if (r.width > 4 && r.height > 4) {
+        // Patří do lasa, když je uvnitř většina bodů tahu (nebo střed tvaru).
+        for (final s in strokes) {
+          final inside = s.points
+              .where((q) => area.contains(ui.Offset(q.x, q.y)))
+              .length;
+          if (inside * 2 > s.points.length) selected.add(s);
+        }
+        for (final s in shapes) {
+          final b = inkBounds(const [], [s]);
+          if (b != null && area.contains(b.center)) selected.add(s);
+        }
       }
     }
     live.notify();

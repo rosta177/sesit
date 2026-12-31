@@ -199,3 +199,11 @@ Na telefonu (kratší strana pod 600 bodů) prst kreslí a stránka se posouvá
 a zvětšuje dvěma prsty; na tabletu prst dál nekreslí. Přepínač ruky v liště
 to mění ručně. Kresba perem do fotky (a do rámečku náčrtku, `sketch: true`)
 patří k ní: posouvá se, zvětšuje a maže s ní a nepřepisuje se na text.
+
+## Rámeček a Laso (31. 12.)
+
+Tlačítko „Rámeček“ v dolní liště vloží prázdný rámeček na kreslení (blok
+obrázku se `sketch: true`). Nástroj Laso (dřív Výběr) kresbu zakroužkuje
+volnou čarou; pod ní se ukáže nabídka Udělat obrázek (kolem kresby vznikne
+rámeček a kresba k němu patří), Přepsat na text (rukopis se nahradí textovým
+polem) a Smazat. Vše vrací Zpět. Synchronizace přes Firebase je odložená.
